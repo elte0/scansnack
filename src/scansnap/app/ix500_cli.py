@@ -19,7 +19,9 @@ from ..adapters.ix500.scanner import DPIS, PAGE_SIZES
 from ..adapters.ix500.scsi import ScsiChannel
 from ..adapters.scansnap_wifi import wire as shared_wire
 from ..core.errors import NoPaper
+from ..core.images import is_blank
 from ..core.model import ScanSettings, Sheet
+from ..core.pdf import jpegs_to_pdf
 
 
 def _resolve_ip(args: argparse.Namespace) -> str:
@@ -31,19 +33,49 @@ def _resolve_ip(args: argparse.Namespace) -> str:
     return found[0].ip
 
 
-def _save(sheets: Iterable[Sheet], out: Path) -> int:
-    n = 0
+def _sides(sheets: Iterable[Sheet], skip_blank: bool) -> Iterable[tuple[int, str, bytes]]:
+    """Yields ``(sheet number, "front"/"back", JPEG)`` and logs every sheet; ``skip_blank`` leaves out blank sides."""
     for n, sheet in enumerate(sheets, 1):
+        skipped: list[str] = []
+        for side, jpeg in (("front", sheet.front), ("back", sheet.back)):
+            if jpeg is None:
+                continue
+            if skip_blank and is_blank(jpeg):
+                skipped.append(side)
+                continue
+            yield n, side, jpeg
+        note = f" (blank, skipped: {', '.join(skipped)})" if skipped else ""
+        print(f"Sheet {n}: {sheet.info}{note}", flush=True)
+
+
+def _save(sheets: Iterable[Sheet], out: Path, skip_blank: bool = False) -> int:
+    n = 0
+    for n, side, jpeg in _sides(sheets, skip_blank):
         out.mkdir(parents=True, exist_ok=True)
-        (out / f"page{n:03d}_front.jpg").write_bytes(sheet.front)
-        if sheet.back is not None:
-            (out / f"page{n:03d}_back.jpg").write_bytes(sheet.back)
-        print(f"Sheet {n}: {sheet.info}", flush=True)
+        (out / f"page{n:03d}_{side}.jpg").write_bytes(jpeg)
     return n
 
 
-def _scan_dir(base: Path) -> Path:
-    return base / dt.datetime.now().strftime("%Y-%m-%d_%H.%M.%S")
+def _save_pdf(sheets: Iterable[Sheet], path: Path, dpi: int, skip_blank: bool = False) -> int:
+    """All sides of one scan in a single PDF, written once the last sheet is through."""
+    pages = [jpeg for _, _, jpeg in _sides(sheets, skip_blank)]
+    if pages:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(jpegs_to_pdf(pages, dpi))
+    return len(pages)
+
+
+def _store(
+    sheets: Iterable[Sheet], base: Path, fmt: str, dpi: int, *, skip_blank: bool = False, prefix: str = ""
+) -> str:
+    """Saves one scan under a time-stamped name: a folder of JPEGs or one PDF. Returns the summary line."""
+    name = prefix + dt.datetime.now().strftime("%Y-%m-%d_%H.%M.%S")
+    if fmt == "pdf":
+        out = base / f"{name}.pdf"
+        pages = _save_pdf(sheets, out, dpi, skip_blank)
+        return f"{pages} page(s) → {out}" if pages else "Nothing saved: no pages left."
+    out = base / name
+    return f"{_save(sheets, out, skip_blank)} sheet(s) → {out}"
 
 
 def main(argv: list[str]) -> None:
@@ -66,6 +98,14 @@ def main(argv: list[str]) -> None:
         q.add_argument("--page", choices=sorted(PAGE_SIZES), default="auto")
         q.add_argument("--simplex", action="store_true", help="front sides only")
         q.add_argument("--out", type=Path, default=Path("scans"))
+        q.add_argument(
+            "--format", choices=["jpg", "pdf"], default="jpg", help="one JPEG per side (default) or one PDF per scan"
+        )
+        q.add_argument("--prefix", default="", help="text in front of the date in the file or folder name")
+        q.add_argument("--skip-blank", action="store_true", help="leave out blank sides")
+        q.add_argument(
+            "--remove-background", action="store_true", help="turn the paper color (gray, yellowish) into pure white"
+        )
         q.add_argument("--no-crop", action="store_true", help="whole scan area instead of cropping to the paper")
     args = p.parse_args(argv)
     if args.debug:
@@ -107,11 +147,14 @@ def main(argv: list[str]) -> None:
         crop=not args.no_crop,
         on_button=lambda: presses.put(None),
     )
+
+    def store(sheets: Iterable[Sheet]) -> str:
+        return _store(sheets, args.out, args.format, args.dpi, skip_blank=args.skip_blank, prefix=args.prefix)
+
     try:
         device.connect()
         if args.cmd == "scan":
-            out = _scan_dir(args.out)
-            print(f"{_save(device.scan(settings), out)} sheet(s) → {out}", file=sys.stderr)
+            print(store(device.scan(settings, whiten=args.remove_background)), file=sys.stderr)
             return
         print('Ready: press "Scan" on the scanner (Ctrl+C quits).', file=sys.stderr)
         while True:
@@ -123,9 +166,8 @@ def main(argv: list[str]) -> None:
                 except (OSError, wire.ProtocolError, RegistrationError) as e:
                     print(f"Reconnecting failed: {e}", file=sys.stderr)
                 continue
-            out = _scan_dir(args.out)
             try:
-                print(f"{_save(device.scan(settings), out)} sheet(s) → {out}", file=sys.stderr)
+                print(store(device.scan(settings, whiten=args.remove_background)), file=sys.stderr)
             except NoPaper:
                 print("No paper in the feeder.", file=sys.stderr)
             except Exception as e:  # noqa: BLE001 – keep waiting for the next button press

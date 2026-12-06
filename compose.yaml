@@ -1,0 +1,36 @@
+# ScanSnack on a Linux host (for example a Raspberry Pi): scans to ./scans on every press of the
+# scanner's Scan button. Run it from a clone of the repository.
+#
+#   docker build --network host -t scansnack .
+#   docker compose run --rm scansnack ix500 --ip <scanner-ip> info --register   # once (iX500)
+#   docker compose up -d
+#   git pull && docker build --network host -t scansnack . && docker compose up -d   # update
+#
+# `docker compose build` builds the same image, but newer Compose versions build with Bake, which stops
+# and asks for "--allow=network.host".
+#
+# Set the scanner's address in a file named .env next to this one: SCANNER_IP=192.168.1.30
+
+services:
+  scansnack:
+    build:
+      context: .
+      # Build steps use the host's network and DNS; the default build network cannot resolve names on
+      # hosts that run their own DNS server.
+      network: host
+    image: scansnack
+    container_name: scansnack
+    restart: unless-stopped
+    # The scanner sends button notifications to the host, and discovery uses broadcasts.
+    network_mode: host
+    volumes:
+      - config:/config
+      - ./scans:/scans
+    # Further options: --remove-background (paper color to white), --prefix <text> (file name), --dpi 600.
+    # iX500. For an iX1500 use: ["--ip", "${SCANNER_IP}", "listen", "--mode", "color", "--dpi", "300", "--out", "/scans"]
+    command: ["ix500", "--ip", "${SCANNER_IP:?set SCANNER_IP in .env}", "listen", "--mode", "color", "--dpi", "300", "--format", "pdf", "--skip-blank", "--out", "/scans"]
+
+volumes:
+  # Holds the host identity the scanner knows this container by.
+  config:
+    name: scansnack-config
