@@ -15,7 +15,8 @@ New entries go under *Unreleased*. When a release is made, the *Create Release* 
   bridge in a container (without Bonjour; the desktop app is not included). A `compose.yaml` runs it on a
   Linux host and scans to a folder on every press of the Scan button.
 - iX500 command line: `scansnap ix500 scan` and `listen` take `--format pdf` and then save each scan as
-  one PDF instead of a folder of JPEGs.
+  one PDF instead of a folder of JPEGs. `--skip-blank` leaves out blank sides, `--remove-background`
+  turns the paper color into pure white, and `--prefix` puts a text in front of the date in the name.
 
 ## [0.6.2] - 2026-11-19
 

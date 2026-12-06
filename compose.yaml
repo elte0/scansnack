@@ -26,8 +26,9 @@ services:
     volumes:
       - config:/config
       - ./scans:/scans
+    # Further options: --remove-background (paper color to white), --prefix <text> (file name), --dpi 600.
     # iX500. For an iX1500 use: ["--ip", "${SCANNER_IP}", "listen", "--mode", "color", "--dpi", "300", "--out", "/scans"]
-    command: ["ix500", "--ip", "${SCANNER_IP:?set SCANNER_IP in .env}", "listen", "--mode", "color", "--dpi", "300", "--format", "pdf", "--out", "/scans"]
+    command: ["ix500", "--ip", "${SCANNER_IP:?set SCANNER_IP in .env}", "listen", "--mode", "color", "--dpi", "300", "--format", "pdf", "--skip-blank", "--out", "/scans"]
 
 volumes:
   # Holds the host identity the scanner knows this container by.
