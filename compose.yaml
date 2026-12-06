@@ -2,13 +2,14 @@
 # scanner's Scan button. Needs only this file and the Dockerfile next to it; the source is fetched from
 # the repository during the build.
 #
-#   COMPOSE_BAKE=false docker compose build    # newest commit on main
+#   docker build --network host -t scansnack .   # newest commit on main
 #   docker compose run --rm scansnack ix500 --ip <scanner-ip> info --register   # once (iX500)
 #   docker compose up -d
-#   COMPOSE_BAKE=false docker compose build && docker compose up -d              # update
+#   docker build --network host -t scansnack . && docker compose up -d           # update
 #
-# COMPOSE_BAKE=false: with Bake, the build stops and asks for "--allow=network.host". Without Compose,
-# `docker build --network host -t scansnack .` builds the same image.
+# `docker compose build` builds the same image, but newer Compose versions build with Bake, which stops
+# and asks for "--allow=network.host". For a fork or another branch add
+# `--build-arg REPO=<url> --build-arg REF=<branch>` to `docker build`.
 #
 # Set the scanner's address in a file named .env next to this one: SCANNER_IP=192.168.1.30
 
