@@ -1,15 +1,13 @@
 # ScanSnack on a Linux host (for example a Raspberry Pi): scans to ./scans on every press of the
-# scanner's Scan button. Needs only this file and the Dockerfile next to it; the source is fetched from
-# the repository during the build.
+# scanner's Scan button. Run it from a clone of the repository.
 #
-#   docker build --network host -t scansnack .   # newest commit on main
+#   docker build --network host -t scansnack .
 #   docker compose run --rm scansnack ix500 --ip <scanner-ip> info --register   # once (iX500)
 #   docker compose up -d
-#   docker build --network host -t scansnack . && docker compose up -d           # update
+#   git pull && docker build --network host -t scansnack . && docker compose up -d   # update
 #
 # `docker compose build` builds the same image, but newer Compose versions build with Bake, which stops
-# and asks for "--allow=network.host". For a fork or another branch add
-# `--build-arg REPO=<url> --build-arg REF=<branch>` to `docker build`.
+# and asks for "--allow=network.host".
 #
 # Set the scanner's address in a file named .env next to this one: SCANNER_IP=192.168.1.30
 
@@ -20,10 +18,6 @@ services:
       # Build steps use the host's network and DNS; the default build network cannot resolve names on
       # hosts that run their own DNS server.
       network: host
-      args:
-        # A fork or another branch: set SCANSNACK_REPO / SCANSNACK_REF in .env
-        REPO: ${SCANSNACK_REPO:-https://github.com/elte0/scansnack.git}
-        REF: ${SCANSNACK_REF:-main}
     image: scansnack
     container_name: scansnack
     restart: unless-stopped

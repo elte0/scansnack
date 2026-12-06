@@ -12,9 +12,8 @@ New entries go under *Unreleased*. When a release is made, the *Create Release* 
 ### Added
 
 - A `Dockerfile` builds a headless image with the `scansnap` command, for example to run the AirScan
-  bridge in a container (without Bonjour; the desktop app is not included). Every build fetches the
-  newest commit on `main` from the repository; `--build-arg REF=<tag>` builds a release instead. A `compose.yaml` runs it on a Linux host and
-  scans to a folder on every press of the Scan button.
+  bridge in a container (without Bonjour; the desktop app is not included). A `compose.yaml` runs it on a
+  Linux host and scans to a folder on every press of the Scan button.
 - iX500 command line: `scansnap ix500 scan` and `listen` take `--format pdf` and then save each scan as
   one PDF instead of a folder of JPEGs.
 
