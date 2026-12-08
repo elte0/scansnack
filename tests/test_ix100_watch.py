@@ -105,24 +105,38 @@ def test_paper_already_present_waits_for_the_button(tmp_path: Path, settings: Sc
 
 
 def test_button_press_ends_the_batch_at_the_next_page(tmp_path: Path, settings: ScanSettings) -> None:
+    messages: list[str] = []
     device = FakeDevice([[sheet(), sheet()]])
-    runner = BatchRunner(device, tmp_path, settings, page_wait=30, once=True)
+    runner = BatchRunner(device, tmp_path, settings, page_wait=30, once=True, log=messages.append)
     device.during_batch = runner.press
     runner.press()
     runner.run()
     path = next(tmp_path.glob("*.pdf"))
     assert b"/Count 1 " in path.read_bytes()  # only the page already in progress
+    assert "Scan button: starting a batch." in messages
+    assert "Scan button: finishing the batch." in messages
 
 
 def test_power_off_ends_the_batch_and_saves_the_pages(tmp_path: Path, settings: ScanSettings) -> None:
+    messages: list[str] = []
     device = FakeDevice([[sheet(), sheet()]])
-    runner = BatchRunner(device, tmp_path, settings, page_wait=30, once=True)
+    runner = BatchRunner(device, tmp_path, settings, page_wait=30, once=True, log=messages.append)
     device.during_batch = runner.power_off
     runner.press()
     runner.run()
     assert device.aborted
+    assert "Scanner switched off or lid closed: finishing the batch." in messages
     path = next(tmp_path.glob("*.pdf"))
     assert b"/Count 1 " in path.read_bytes()
+
+
+def test_missing_next_sheet_ends_the_batch_and_says_why(tmp_path: Path, settings: ScanSettings) -> None:
+    messages: list[str] = []
+    device = FakeDevice([[sheet()]])
+    runner = BatchRunner(device, tmp_path, settings, page_wait=0, once=True, log=messages.append)
+    runner.press()
+    runner.run()
+    assert "No next sheet within 0 s: finishing the batch." in messages
 
 
 def test_grayscale_and_color_pages_are_logged(tmp_path: Path, settings: ScanSettings) -> None:

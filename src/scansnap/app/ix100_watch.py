@@ -118,21 +118,26 @@ class BatchRunner:
     def press(self) -> None:
         """The single Scan button: start while idle, stop the current batch while scanning."""
         with self._lock:
-            if self._batch:
-                self._stop.set()
-            else:
+            starting = not self._batch
+            if starting:
                 self._started.set()
+            else:
+                self._stop.set()
+        self.log("Scan button: starting a batch." if starting else "Scan button: finishing the batch.")
         self._wake.set()
 
     def power_off(self) -> None:
         """Lid closed / scanner switched off: end the batch and wake a blocked read."""
         with self._lock:
-            if self._batch:
+            active = self._batch
+            if active:
                 self._stop.set()
+        self.log("Scanner switched off or lid closed: finishing the batch." if active else "Scanner switched off.")
         self._wake.set()
         self.device.abort_scan()
 
     def quit(self) -> None:
+        self.log("Shutting down: saving the pages scanned so far.")
         self._quit.set()
         self._stop.set()
         self._wake.set()
@@ -215,6 +220,8 @@ class BatchRunner:
         finally:
             with self._lock:
                 self._batch = False
+        if not self._stop.is_set() and not self._quit.is_set():
+            self.log(f"No next sheet within {self.page_wait:g} s: finishing the batch.")
         if sheets:
             try:
                 path = save_pdf(sheets, self.out)

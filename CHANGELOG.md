@@ -23,6 +23,12 @@ New entries go under *Unreleased*. When a release is made, the *Create Release* 
   (`scansnap ix100 serve`) and offers only the verified 300 dpi simplex mode. The iX100 is simplex and
   is set up once with ScanSnap Home, like the iX500.
 
+### Changed
+
+- iX100: `scansnap ix100 watch` logs what starts and ends a batch (the discovered scanner, the Scan
+  button, closing the lid or switching the scanner off, and the page-wait timeout), so the setup can be
+  checked from the log.
+
 ## [0.6.2] - 2026-11-19
 
 ### Added

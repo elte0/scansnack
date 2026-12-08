@@ -60,9 +60,15 @@ def _watch_ip(args: argparse.Namespace) -> str:
     if args.ip:
         return args.ip
     while True:
-        found = discover(local_mac(), timeout=2.0)
+        try:
+            found = discover(local_mac(), timeout=2.0)
+        except OSError as e:
+            print(f"Discovery failed: {e}; retrying.", file=sys.stderr, flush=True)
+            found = []
         if found:
-            return found[0].ip
+            scanner = found[0]
+            print(f"Found {scanner.name} ({scanner.model}) at {scanner.ip}.", file=sys.stderr, flush=True)
+            return scanner.ip
         print("No iX100 found; retrying (Ctrl+C quits).", file=sys.stderr, flush=True)
         time.sleep(5)
 
@@ -82,6 +88,7 @@ def write_identity(args: argparse.Namespace) -> None:
         sys.exit("--host-id must be 8 bytes and --host-mac 6 bytes.")
     if not args.identity.exists():
         load_or_create(args.identity, host_id, mac, args.host_port)
+        print(f"Wrote the paired-host identity to {args.identity}.", file=sys.stderr, flush=True)
 
 
 def _watch(args: argparse.Namespace) -> None:
