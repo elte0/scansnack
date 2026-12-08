@@ -18,14 +18,13 @@ from .control import Control, ControlError, HostIdentity
 from .discovery import Heartbeat, ScannerInfo, discover, local_ip_for
 from .identity import DEFAULT_PATH, load_or_create, local_mac
 from .notify import BUTTON, POWER_OFF, POWER_ON, STARTUP_PORT, Listener, Notification
-from .scanner import DPIS, Scanner, release
+from .scanner import DPIS, FEEDER_EMPTY, Scanner, release
 from .scsi import ScsiChannel, ScsiError
 
 DISCOVERY_ATTEMPTS = 3
 PAPER_POLL = 0.25
 POLL_RETRY = 1.0
 POLL_FAILURES = 4
-FEEDER_EMPTY = 0x80  # confirmed on the live iX100; same C2 layout as the iX500
 
 
 def nearest_dpi(dpi: int) -> int:

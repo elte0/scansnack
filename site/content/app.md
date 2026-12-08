@@ -38,7 +38,8 @@ described in the [protocol write-ups](protocol.md).
 - **Cropped to the paper** – pages come out in the size of the sheet, the right way up.
 - **iX1500, iX500 and iX100**: the app recognizes the model by itself. With an iX500, the Scan button turns
   "Load paper" and dims while the feeder is empty. If the iX500 does not accept its Wi-Fi password, the app asks for it once
-  and remembers it. The iX100 is simplex; only 300 dpi with automatic page size is verified so far.
+  and remembers it. The iX100 is simplex; only 300 dpi with automatic page size is verified so far. With
+  the iX100, feed several sheets one after another, inserting the next within about ten seconds.
 - **Saved right away** – every scan becomes its own PDF in the folder you choose, named after date and
   time. Pages scanned before a paper jam are kept.
 - **Document list** – your scans stay in the list across restarts. Open a document to rotate, delete or

@@ -17,7 +17,7 @@ code.
 |---|---|---|
 | Capture | ScanSnap Home with an iX100 (firmware `0V00`): discovery, HCA reservation, one colour 300 dpi simplex scan, cleanup | no (it contains the scanned document) |
 | Replay | the captured scan frames replayed against the same scanner; the replayed JPEG matched the captured image | no |
-| Live tests | this client against the same iX100 on macOS | no |
+| Live tests | this client against the same iX100 on macOS, including three manual-fed pages in one scan session | no |
 | Static analysis | iX100 firmware (`apphcad`, `appscad`, `appssad`): frame layout, opcode tables, parameter-block constraints | – (only facts and constants, no code) |
 
 Values below use example addresses and serials. The static analysis was done for interoperability only
@@ -97,7 +97,8 @@ returns a status word polled by ScanSnap Home while scanning. The client does no
 
 ## Scan sequence (TCP 53218)
 
-Verified with one colour, 300 dpi, simplex page on firmware `0V00`:
+Verified with one colour, 300 dpi, simplex page on firmware `0V00`; three pages in one session were
+confirmed on the live scanner:
 
 | # | Command | in | out | Notes |
 |---|---|---|---|---|
@@ -113,6 +114,16 @@ Verified with one colour, 300 dpi, simplex page on firmware `0V00`:
 | 10 | `c2 … 20 00` | 32 | 0 | status |
 | 11 | `28 00 80 00 00 00 00 00 20 00 00 00` | 32 | 0 | READ INFO |
 | 12 | `c2 … 20 00` | 32 | 0 | status poll |
+
+For another sheet, repeat `E0` (step 7) and the read/info steps on the same connection. The live scanner
+reports the feeder bit in C2 byte 3 (`0x80` = empty); when a sheet is inserted the bit clears and the next
+`E0` feeds it. Live tests scanned three sheets this way.
+
+No reliable end-of-batch signal was observed: with an empty feeder the live scanner kept C2 byte 18 at
+`0x64`, both before and after a sheet was inserted. The capture showed `0x54` for about 9.3 s after the
+page and then `0x53`, but that transition was not reproducible. The client therefore waits up to 10 s for
+another sheet (the capture's window) and then ends the session. UNVERIFIED: the meaning of byte 18 and
+whether ScanSnap Home waits longer in other modes.
 
 The READ reply has CHECK CONDITION status and carries the page. Its payload begins with a short header,
 then the JPEG (`FF D8 FF … FF D9`); the client searches for the markers. The captured page was
@@ -171,14 +182,16 @@ times about 0.5 s apart. Events observed/used: button `0x01`, power off `0x10`, 
 | Scan parameter blocks | derived from dpi/page | captured byte-for-byte; only 300 dpi/auto verified |
 | READ INFO | `28 00 00 …` layout with dpi at 16/18 | `28 00 80 …` layout with dpi at 18/20 |
 | Duplex | yes | no (simplex) |
-| Scan completion | multi-sheet ADF | one sheet per scan request in the capture |
+| Scan completion | multi-sheet ADF | manual feeder: one sheet per `E0`, host repeats `E0` |
+| End of batch | feeder status | feeder empty and no sheet within the host's wait window |
 
 ## Open questions
 
 - Parameter blocks for other DPIs, page sizes and grayscale/black & white; whether the 32 B header of D4
   is a fixed device block or derived from the settings.
-- Multi-sheet behaviour of the manual feeder (does the scanner signal the next sheet, or must the host
-  issue another `E0`?).
+- Multi-sheet behaviour is verified for three sheets while a sheet is inserted within the wait window;
+  UNVERIFIED: how long ScanSnap Home waits, and the meaning of C2 byte 18 (live `0x64`, capture
+  `0x54` → `0x53`).
 - Meaning of the image-info fields other than width, height and dpi.
 - Meaning of the HCA reserve token and tail constant, and whether the scanner enforces the `mac + 0000`
   host key form. The token is sent as the captured constant; only one scanner was tested, and it is

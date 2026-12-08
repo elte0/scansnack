@@ -1,6 +1,7 @@
 """Scan sequence on the iX100 scan channel (TCP 53218).
 
-Verified against one real ScanSnap Home Wi-Fi scan capture (1 page, colour, 300 dpi, simplex).
+Verified against one real ScanSnap Home Wi-Fi scan capture (1 page, colour, 300 dpi, simplex);
+multi-page manual feeding (three sheets) verified on the live scanner.
 See docs/protocol-ix100.md. The command family matches ix500 (D5/D8/E9/D4/C2/03/E0/28/D6),
 but the parameter blocks and image framing differ; iX100 is simplex and returns JPEG image data.
 """
@@ -8,6 +9,7 @@ but the parameter blocks and image framing differ; iX100 is simplex and returns 
 from __future__ import annotations
 
 import struct
+import time
 from collections.abc import Iterator
 
 from ...core.errors import FeedError, NoPaper
@@ -19,6 +21,12 @@ from .wire import ProtocolError
 READ_LEN = 0x300000
 MAX_IMAGE = 64 << 20
 DPIS = (150, 200, 300, 600)
+
+FEEDER_EMPTY = 0x80  # C2 byte 3, confirmed on the live iX100 (same layout as the iX500)
+# Wait for the next manual sheet. The capture switched byte 18 from 0x54 to 0x53 after ~9.3 s,
+# but the live iX100 kept byte 18 at 0x64 with an empty feeder and with a sheet inserted.
+NEXT_PAGE_TIMEOUT = 10.0
+NEXT_PAGE_POLL = 0.25
 
 # Only the captured 300 dpi / page auto case is verified. Both parameter blocks are sent
 # byte-for-byte as captured: earlier attempts to derive them from the doc put the dpi fields
@@ -129,8 +137,26 @@ class Scanner:
             # UNVERIFIED: multi-chunk continuation never observed on iX100.
         raise ScsiError("image has more than 256 chunks")
 
+    def _next_page(self) -> bool:
+        """Whether another sheet is inserted within the manual-feed window.
+
+        The live iX100 reports the feeder bit (C2 byte 3) and keeps byte 18 at ``0x64`` both with
+        an empty feeder and after a sheet is inserted. The capture showed ``0x54`` -> ``0x53``
+        after about 9 s, but that transition was not reproducible live, so the batch ends when no
+        sheet arrives within :data:`NEXT_PAGE_TIMEOUT` (10 s, mirroring ScanSnap Home in the capture).
+        # UNVERIFIED: whether ScanSnap Home waits longer in other modes; the meaning of byte 18.
+        """
+        deadline = time.monotonic() + NEXT_PAGE_TIMEOUT
+        while True:
+            status = self.ch.hardware_status()
+            if not status[3] & FEEDER_EMPTY:
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(NEXT_PAGE_POLL)
+
     def scan(self, dpi: int = 300, page: str = "auto") -> Iterator[Sheet]:
-        """Scan one or more sheets (simplex). Raises NoPaper if feeder is empty."""
+        """Scan sheets until the manual feeder stays empty (simplex). Raises NoPaper before page 1."""
         ch = self.ch
         check_dpi(dpi)
         # Image-stream setup matches the capture exactly.
@@ -162,9 +188,8 @@ class Scanner:
             ch.hardware_status()
             sheets += 1
             yield Sheet(front, None, info)
-            # iX100 is simplex/manual feed; capture showed a single sheet then polling/end.
-            # # UNVERIFIED: multi-sheet/manual-feed continuation.
-            return
+            if not self._next_page():
+                return
 
 
 def release(ip: str, mac: bytes) -> None:

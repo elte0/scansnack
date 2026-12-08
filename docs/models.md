@@ -58,7 +58,8 @@ recognize it on its own. Before ScanSnack can connect:
 2. Keep the same network interface: the host key is derived from its MAC address.
 
 Only scans at 300 dpi with automatic page size are verified so far; colour and grayscale (converted on the
-computer) are supported. The iX100 is simplex. Details are in the
+computer) are supported. The iX100 is simplex, but several sheets can be fed one after another in one
+scan: insert the next sheet within about ten seconds of the previous page. Details are in the
 [iX100 protocol](protocol-ix100.md).
 
 On macOS, allow ScanSnack (or the terminal running `scansnap`) access to the local network under

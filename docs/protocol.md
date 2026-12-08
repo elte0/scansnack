@@ -56,6 +56,7 @@ Code shared by the models (framing, SCSI tunnel, discovery probes, UDP notificat
 | C2 status length | 0x30 B | 0x20 B | 0x20 B |
 | Duplex | yes | yes | no (simplex) |
 | Gray scans | gray D4 block (JPEG still has three channels) | always color, converted on the host | always color, converted on the host |
+| Scan completion | multi-sheet ADF | multi-sheet ADF | manual feeder, one sheet per `E0`; host waits for the next sheet |
 
 Details and evidence are in the write-ups.
 

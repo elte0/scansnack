@@ -10,7 +10,7 @@ from collections.abc import Iterator
 import pytest
 
 from helpers import jpeg
-from scansnap.adapters.ix100 import wire
+from scansnap.adapters.ix100 import scanner, wire
 from scansnap.adapters.ix100.scanner import Scanner, mode_block, window_block
 from scansnap.adapters.ix100.scsi import ScsiChannel
 from scansnap.core.errors import NoPaper
@@ -26,18 +26,35 @@ def sense(key: int = 0, asc: int = 0, ascq: int = 0, eom: bool = False) -> bytes
 
 
 class MockIx100:
-    """Answers like the captured iX100: one simplex JPEG read, EOM sense after the image."""
+    """Answers like the live iX100: simplex JPEG reads and a feeder bit in the C2 status."""
 
-    def __init__(self, sheets: int):
+    def __init__(self, sheets: int, next_sheet_delay: int = 0):
         self.image = jpeg(80, 120, "white")
         self.sheets = sheets
+        self.next_sheet_delay = next_sheet_delay
         self.received: list[bytes] = []
         self.blocks: dict[int, bytes] = {}
         self._fed = 0
+        self._gap_polls = 0
+        self.empty_gap_polls = 0
         self._sense = sense()
         self.srv = socket.create_server(("127.0.0.1", 0))
         self.port = self.srv.getsockname()[1]
         threading.Thread(target=self._serve, daemon=True).start()
+
+    def _c2(self) -> bytes:
+        d = bytearray(0x20)
+        d[5], d[16], d[17], d[18] = 1, 0xE0, 0x80, 0x64  # byte 18 is 0x64 on the live scanner
+        if self._fed < self.sheets:
+            if self._fed == 0 or self._gap_polls >= self.next_sheet_delay:
+                d[3] = 0x00  # paper loaded
+            else:
+                d[3] = 0x80  # still waiting for the next sheet
+                self._gap_polls += 1
+                self.empty_gap_polls += 1
+        else:
+            d[3] = 0x80  # feeder empty, batch ends after the wait window
+        return bytes(d)
 
     def _serve(self) -> None:
         conn, _ = self.srv.accept()
@@ -62,13 +79,14 @@ class MockIx100:
             s, self._sense = self._sense, sense()
             return 0, s
         if op == 0xC2:
-            return 0, bytes(0x20)
+            return 0, self._c2()
         if op == 0xD5:
             return 0, bytes(8)
         if op in (0xD8, 0xE9, 0xD4):
             return 0, b""
         if op == 0xE0:
             self._fed += 1
+            self._gap_polls = 0
             if self._fed > self.sheets:
                 self._sense = sense(3, 0x80, 0x03)
                 return 2, b""
@@ -81,13 +99,19 @@ class MockIx100:
         return 0, b""
 
 
+@pytest.fixture(autouse=True)
+def fast_batch_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scanner, "NEXT_PAGE_TIMEOUT", 0.0)
+    monkeypatch.setattr(scanner, "NEXT_PAGE_POLL", 0.0)
+
+
 @pytest.fixture
 def make_mock() -> Iterator[type[MockIx100]]:
     mocks: list[MockIx100] = []
 
     class Tracked(MockIx100):
-        def __init__(self, sheets: int):
-            super().__init__(sheets)
+        def __init__(self, sheets: int, next_sheet_delay: int = 0):
+            super().__init__(sheets, next_sheet_delay)
             mocks.append(self)
 
     yield Tracked
@@ -117,9 +141,34 @@ def test_one_sheet_follows_the_captured_sequence(make_mock: type[MockIx100]) -> 
         0xC2,
         0x28,
         0xC2,
+        0xC2,
     ]
     assert mock.blocks[0xE9] == window_block(300, "auto")
     assert mock.blocks[0xD4] == mode_block(300, "auto")
+
+
+def test_two_sheets_are_scanned_in_one_batch(make_mock: type[MockIx100]) -> None:
+    mock = make_mock(sheets=2)
+    with ScsiChannel("127.0.0.1", MAC, port=mock.port) as ch:
+        sheets = list(Scanner(ch).scan(300, "auto"))
+    assert len(sheets) == 2
+    assert [s.front for s in sheets] == [mock.image, mock.image]
+    assert [c[0] for c in mock.received].count(0xE0) == 2
+    assert [c[0] for c in mock.received].count(0x28) == 4  # image + info per sheet
+
+
+def test_waits_for_the_next_sheet_before_continuing(
+    make_mock: type[MockIx100], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(scanner, "NEXT_PAGE_TIMEOUT", 1.0)
+    monkeypatch.setattr(scanner, "NEXT_PAGE_POLL", 0.01)
+    mock = make_mock(sheets=2, next_sheet_delay=3)
+    with ScsiChannel("127.0.0.1", MAC, port=mock.port) as ch:
+        sheets = list(Scanner(ch).scan(300, "auto"))
+    assert len(sheets) == 2
+    # Empty C2 statuses between the pages do not end the batch while the wait window is open.
+    assert mock.empty_gap_polls == 3
+    assert [c[0] for c in mock.received].count(0xE0) == 2
 
 
 def test_empty_feeder_raises_no_paper(make_mock: type[MockIx100]) -> None:
