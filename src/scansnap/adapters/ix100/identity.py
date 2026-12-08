@@ -55,7 +55,10 @@ def local_mac(target_ip: str | None = None) -> bytes:
 
 
 def load_or_create(
-    path: Path = DEFAULT_PATH, host_id: bytes | str | None = None, mac: bytes | None = None
+    path: Path = DEFAULT_PATH,
+    host_id: bytes | str | None = None,
+    mac: bytes | None = None,
+    host_port: int = 55265,
 ) -> HostIdentity:
     """Load identity, or create one.
 
@@ -68,7 +71,7 @@ def load_or_create(
     if isinstance(host_id, str):
         host_id = bytes.fromhex(host_id)
     mac = mac or local_mac()
-    ident = HostIdentity(host_id or (mac + b"\0\0"), mac)
+    ident = HostIdentity(host_id or (mac + b"\0\0"), mac, host_port)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as f:

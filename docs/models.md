@@ -68,7 +68,9 @@ For unattended batches, `scansnap ix100 watch --out <folder>` keeps the scanner 
 PDF per batch. Inserting a sheet starts the batch, further sheets extend it, and the single Scan button,
 a pause (`--page-wait`, 20 seconds by default) or closing the scanner ends it and saves the pages. Pages
 without colour content are converted to grayscale; `--mode color` and `--mode gray` override the automatic
-choice. The command is also the engine behind the Home Assistant app.
+choice. If the identity file does not exist yet, `--host-id` and `--host-mac` (with optional `--host-port`)
+write it from the values of the paired computer. The command is also the engine behind the Home Assistant
+app.
 
 On macOS, allow ScanSnack (or the terminal running `scansnap`) access to the local network under
 *System Settings → Privacy & Security → Local Network*. Without it the scanner cannot be reached, even

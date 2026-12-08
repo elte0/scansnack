@@ -15,7 +15,7 @@ from ..adapters.ix100 import wire
 from ..adapters.ix100.control import ControlError
 from ..adapters.ix100.device import Device
 from ..adapters.ix100.discovery import discover, local_ip_for
-from ..adapters.ix100.identity import DEFAULT_PATH, local_mac
+from ..adapters.ix100.identity import DEFAULT_PATH, load_or_create, local_mac
 from ..core.errors import NoPaper
 from ..core.model import ScanSettings, Sheet
 
@@ -67,12 +67,30 @@ def _watch_ip(args: argparse.Namespace) -> str:
         time.sleep(5)
 
 
+def write_identity(args: argparse.Namespace) -> None:
+    """Write the identity file from ``--host-id``/``--host-mac`` if the file does not exist yet."""
+    if not (args.host_id or args.host_mac):
+        return
+    if not (args.host_id and args.host_mac):
+        sys.exit("--host-id and --host-mac must be given together.")
+    try:
+        host_id = bytes.fromhex(args.host_id)
+        mac = bytes.fromhex(args.host_mac)
+    except ValueError:
+        sys.exit("--host-id and --host-mac must be hexadecimal.")
+    if len(host_id) != 8 or len(mac) != 6:
+        sys.exit("--host-id must be 8 bytes and --host-mac 6 bytes.")
+    if not args.identity.exists():
+        load_or_create(args.identity, host_id, mac, args.host_port)
+
+
 def _watch(args: argparse.Namespace) -> None:
     """One PDF per batch; paper insertion or the Scan button starts it."""
     import signal
 
     from .ix100_watch import BatchRunner
 
+    write_identity(args)
     if args.require_identity:
         _wait_for_identity(args.identity)
     ip = _watch_ip(args)
@@ -151,6 +169,9 @@ def main(argv: list[str]) -> None:
     wt.add_argument("--page-wait", type=float, default=20.0, help="seconds to wait for the next sheet")
     wt.add_argument("--once", action="store_true", help="scan one batch and exit")
     wt.add_argument("--require-identity", action="store_true", help="wait for the identity file")
+    wt.add_argument("--host-id", help="paired host ID (hex) to write when the identity file is missing")
+    wt.add_argument("--host-mac", help="paired host MAC (hex) to write when the identity file is missing")
+    wt.add_argument("--host-port", type=int, default=55265, help="UDP port for scanner notifications")
     wt.add_argument("--no-crop", action="store_true", help="whole scan area instead of cropping to the paper")
     sv = sub.add_parser("serve", help="eSCL/AirScan server with Bonjour advertisement")
     sv.add_argument("--port", type=int, default=8090)

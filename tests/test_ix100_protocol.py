@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import datetime as dt
 import ipaddress
+from pathlib import Path
 
 import pytest
 
 from scansnap.adapters.ix100 import control, discovery, scanner
+from scansnap.adapters.ix100.identity import load_or_create
 
 IDENT = control.HostIdentity(
     host_id=bytes.fromhex("36017202ed400000"),
@@ -100,3 +102,11 @@ def test_parse_discovery_reply() -> None:
 def test_discovery_reply_from_another_sender_is_ignored() -> None:
     assert discovery.parse_reply(CAPTURED_DISCOVERY, "192.168.178.99") is None
     assert discovery.parse_reply(CAPTURED_DISCOVERY[:64], "192.168.178.36") is None
+
+
+def test_identity_file_keeps_the_paired_host_values(tmp_path: Path) -> None:
+    path = tmp_path / "ix100.json"
+    written = load_or_create(path, IDENT.host_id, IDENT.mac, 55265)
+    loaded = load_or_create(path)
+    assert (loaded.host_id, loaded.mac, loaded.host_port) == (IDENT.host_id, IDENT.mac, 55265)
+    assert (written.host_id, written.auth_key) == (IDENT.host_id, IDENT.auth_key)

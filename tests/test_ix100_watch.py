@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from helpers import jpeg
+from scansnap.app.ix100_cli import write_identity
 from scansnap.app.ix100_watch import BatchRunner, pdf_path, save_pdf
 from scansnap.core.model import ImageInfo, ScanSettings, Sheet
 
@@ -147,3 +148,24 @@ def test_save_pdf_writes_atomically_and_avoids_collisions(tmp_path: Path) -> Non
 def test_pdf_path_uses_the_timestamp(tmp_path: Path) -> None:
     when = dt.datetime(2026, 1, 2, 3, 4, 5)
     assert pdf_path(tmp_path, when).name == "scan-2026-01-02_03.04.05.pdf"
+
+
+def test_identity_can_be_written_from_the_options(tmp_path: Path) -> None:
+    import argparse
+
+    path = tmp_path / "ix100.json"
+    args = argparse.Namespace(identity=path, host_id="36017202ed400000", host_mac="42b1d474ef89", host_port=55265)
+    write_identity(args)
+    assert '"host_id": "36017202ed400000"' in path.read_text()
+    assert '"mac": "42b1d474ef89"' in path.read_text()
+    assert '"host_port": 55265' in path.read_text()
+
+
+def test_identity_options_must_be_a_pair(tmp_path: Path) -> None:
+    import argparse
+
+    args = argparse.Namespace(
+        identity=tmp_path / "ix100.json", host_id="36017202ed400000", host_mac=None, host_port=55265
+    )
+    with pytest.raises(SystemExit):
+        write_identity(args)
