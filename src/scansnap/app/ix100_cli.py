@@ -57,13 +57,13 @@ def _serve(args: argparse.Namespace, ip: str) -> None:
     # Stable across restarts so that macOS recognizes the scanner again.
     escl_uuid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"scansnap-bridge:ix100:{serial or ip}"))
     my_ip = local_ip_for(ip)
-    device = Device(ip, args.identity, rotate=True, crop=not args.no_crop)
+    device = Device(ip, args.identity, crop=not args.no_crop)
     service = EsclService(device, make_and_model=model, serial=serial, uuid=escl_uuid, caps=device.capabilities)
     server = make_server(service, port=args.port)
     print(f"eSCL: http://{my_ip}:{args.port}/eSCL/ScannerCapabilities ({name}, Scanner {ip})", file=sys.stderr)
     with contextlib.ExitStack() as stack:
         if not args.no_bonjour:
-            stack.enter_context(Advertisement(name, my_ip, args.port, escl_uuid))
+            stack.enter_context(Advertisement(name, my_ip, args.port, escl_uuid, duplex=device.capabilities.duplex))
             print(f"Bonjour: {name} (_uscan._tcp)", file=sys.stderr)
         try:
             server.serve_forever()
@@ -113,7 +113,7 @@ def main(argv: list[str]) -> None:
     ip = _resolve_ip(args)
     if args.cmd == "serve":
         return _serve(args, ip)
-    device = Device(ip, args.identity, rotate=True, crop=not args.no_crop)
+    device = Device(ip, args.identity, crop=not args.no_crop)
     if args.cmd == "info":
         try:
             device.connect()

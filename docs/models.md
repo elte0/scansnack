@@ -59,7 +59,8 @@ recognize it on its own; the AirScan bridge is `scansnap ix100 serve`. Before Sc
 
 Only scans at 300 dpi with automatic page size are verified so far; colour and grayscale (converted on the
 computer) are supported. The app therefore greys out the 150 dpi and photo presets and the double-sided
-switch, and the AirScan bridge advertises only 300 dpi simplex. The iX100 is simplex, but several sheets
+switch, and the AirScan bridge advertises only 300 dpi simplex (verified in Image Capture; pages arrive
+upright, without host rotation). The iX100 is simplex, but several sheets
 can be fed one after another in one scan: insert the next sheet within about ten seconds of the previous
 page. Details are in the [iX100 protocol](protocol-ix100.md).
 

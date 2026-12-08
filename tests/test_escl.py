@@ -10,6 +10,7 @@ from PIL import Image
 
 from helpers import jpeg as make_jpeg
 from helpers import pixel
+from scansnap.adapters.escl.bonjour import txt_record
 from scansnap.adapters.escl.server import EsclService, make_server, parse_scan_settings
 from scansnap.core.errors import NoPaper
 from scansnap.core.images import rotate_180
@@ -118,6 +119,11 @@ def test_capabilities_and_status(serve: Serve) -> None:
     assert {e.text for e in caps.iter(f"{{{NS['scan']}}}XResolution")} == {"150", "300", "600"}
     r, data = request(port, "GET", "/eSCL/ScannerStatus")
     assert text(ET.fromstring(data), "pwg:State") == "Idle"
+
+
+def test_bonjour_txt_reports_duplex_support() -> None:
+    assert txt_record("X", "u")["duplex"] == "T"
+    assert txt_record("X", "u", duplex=False)["duplex"] == "F"
 
 
 def test_simplex_300_only_model_is_advertised_and_jobs_are_clamped(serve: Serve) -> None:

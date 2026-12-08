@@ -125,6 +125,11 @@ def test_capabilities_match_the_verified_settings() -> None:
     assert caps.dpis == (300,) and caps.duplex is False and caps.manual_feed is True
 
 
+def test_default_orientation_is_not_rotated() -> None:
+    # The scanner already delivers the page upright; the iX1500's 180° rotation would flip it.
+    assert Device("127.0.0.1").rotate is False
+
+
 def test_one_sheet_follows_the_captured_sequence(make_mock: type[MockIx100]) -> None:
     mock = make_mock(sheets=1)
     with ScsiChannel("127.0.0.1", MAC, port=mock.port) as ch:

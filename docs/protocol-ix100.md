@@ -127,7 +127,8 @@ whether ScanSnap Home waits longer in other modes.
 
 The READ reply has CHECK CONDITION status and carries the page. Its payload begins with a short header,
 then the JPEG (`FF D8 FF … FF D9`); the client searches for the markers. The captured page was
-2592×3656, 300 dpi, three-channel JPEG with comment `PFU ScanSnap #iX100`.
+2592×3656, 300 dpi, three-channel JPEG with comment `PFU ScanSnap #iX100`. The JPEG is already upright:
+unlike the iX1500, no 180° host rotation is needed (verified in Image Capture).
 
 Cleanup uses a fresh connection: `C2`, `D8`, then `D6`. No `D6` was observed on the image connection.
 

@@ -119,8 +119,7 @@ scansnap ix100 [--ip IP] [--identity FILE] [--debug] serve [--port PORT] [--name
 - **The *Scan* button on the touch panel does nothing** for the bridge; start scans from the Mac.
 - **Grayscale only, no 1-bit black and white**, and grayscale images are stored as three-channel JPEGs.
 - **Tested on macOS** with Image Capture and the scan dialog: iX1500 color and black and white, one- and
-  two-sided, JPEG and PDF. The iX100 bridge was tested end to end against the scanner (capabilities, a
-  color 300 dpi simplex job, JPEG delivery) but not yet through Image Capture itself. Other eSCL clients,
+  two-sided, JPEG and PDF; iX100 color 300 dpi, one side, JPEG, with the page upright. Other eSCL clients,
   other computers on the network using the bridge of one Mac, and running the bridge and the ScanSnack
   app at the same time have not been tested.
 

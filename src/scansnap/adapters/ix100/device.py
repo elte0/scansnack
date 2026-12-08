@@ -51,7 +51,8 @@ class Device:
         identity_path: Path = DEFAULT_PATH,
         *,
         page: str = "auto",
-        rotate: bool = True,
+        # The iX100 already delivers the page upright (unlike the iX1500); a rotation would flip it.
+        rotate: bool = False,
         crop: bool = True,
         on_button: Callable[[], None] | None = None,
     ):
