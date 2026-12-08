@@ -121,6 +121,7 @@ class Scanner:
 
     def __init__(self, channel: ScsiChannel):
         self.ch = channel
+        self._button_clear = False  # a Scan press only counts after the button was released
 
     def _read_image(self) -> bytes:
         """Read one image. iX100 returns JPEG data in a CHECK CONDITION response (EOM)."""
@@ -142,6 +143,16 @@ class Scanner:
             # UNVERIFIED: multi-chunk continuation never observed on iX100.
         raise ScsiError("image has more than 256 chunks")
 
+    def _saw_button(self, status: bytes) -> bool:
+        """Whether these C2 bytes show a Scan press that was not seen before."""
+        if status[4] & SCAN_BUTTON:
+            # The press that started the batch may still be visible right after E0, so only a
+            # press that follows a released button counts; otherwise the batch would end after
+            # its first page. Every status read also clears the bit, so this must run on each one.
+            return self._button_clear
+        self._button_clear = True
+        return False
+
     def _next_page(
         self,
         timeout: float | None = None,
@@ -158,25 +169,19 @@ class Scanner:
 
         A Scan press during a running job sends no UDP notice; it appears as C2 byte 4 bit 0
         instead. ``on_button`` is called when that bit rises and the wait ends after the current
-        page. ``# UNVERIFIED: the meaning of byte 18.``
+        page. ``# UNVERIFIED: the meaning of byte 18 and whether the bit is a latch.``
         """
         deadline = time.monotonic() + (NEXT_PAGE_TIMEOUT if timeout is None else timeout)
-        clear = False  # only a press seen after a released button counts
         while True:
             if stop is not None and stop.is_set():
                 return False
             status = self.ch.hardware_status()
-            if status[4] & SCAN_BUTTON:
-                # The press that started this batch may still be visible, so wait for a release
-                # first. Otherwise the batch would end right after its first page.
-                if clear:
-                    if on_button is not None:
-                        on_button()
-                    if stop is not None:
-                        stop.set()
-                    return False
-            else:
-                clear = True
+            if self._saw_button(status):
+                if on_button is not None:
+                    on_button()
+                if stop is not None:
+                    stop.set()
+                return False
             if not status[3] & FEEDER_EMPTY:
                 return True
             remaining = deadline - time.monotonic()
@@ -206,7 +211,10 @@ class Scanner:
         ch.checked(bytes.fromhex("d80000000000"))
         ch.checked(bytes.fromhex("e9000000000000200000"), out=window_block(dpi, page))
         ch.checked(bytes.fromhex("d40000005000"), out=mode_block(dpi, page))
+        # This read consumes a press that started the batch, so a press during the page can be
+        # told apart from it. UNVERIFIED: whether the bit is a latch or the live level.
         ch.hardware_status()
+        self._button_clear = True
         ch.request_sense()
 
         sheets = 0
@@ -224,12 +232,20 @@ class Scanner:
 
             front = self._read_image()
             # _read_image() consumed the REQUEST SENSE for the image CHECK CONDITION (EOM).
-            # Capture then: C2, READ INFO, C2 polls.
-            ch.hardware_status()
+            # Capture then: C2, READ INFO, C2 polls. A Scan press while this page was scanned is
+            # latched in that first C2, before the page is reported: the batch then ends after
+            # this page instead of waiting for the page timeout.
+            pressed = self._saw_button(ch.hardware_status())
             info = parse_image_info(ch.checked(_info_cdb(), in_len=0x20).data)
-            ch.hardware_status()
+            pressed = self._saw_button(ch.hardware_status()) or pressed
             sheets += 1
             yield Sheet(front, None, info)
+            if pressed and (stop is None or not stop.is_set()):
+                if on_button is not None:
+                    on_button()
+                if stop is not None:
+                    stop.set()
+                return
             if not self._next_page(page_wait, stop, on_button):
                 return
 

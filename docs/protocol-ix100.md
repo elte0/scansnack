@@ -128,8 +128,10 @@ byte 18 and whether ScanSnap Home waits longer in other modes.
 The **Scan button while a job is running** does not send a UDP notice. It is reported in C2 byte 4
 bit 0, which reads `0x01` while the button is pressed and clears again; three presses during the
 next-sheet wait produced three pulses in a live test. The client polls C2 during the wait and ends the
-batch on the rising edge, keeping the page that was already scanned. UNVERIFIED: whether the bit is a
-live button state or a latch that the status read clears.
+batch on the rising edge, keeping the page that was already scanned. It also reads C2 right after the
+page image and again after READ INFO, before the page is reported, so a press during the page scan
+ends the batch after that page. UNVERIFIED: whether the bit is a live button state or a latch that
+the status read clears; only a latch would be visible to that read after the page.
 
 The READ reply has CHECK CONDITION status and carries the page. Its payload begins with a short header,
 then the JPEG (`FF D8 FF … FF D9`); the client searches for the markers. The captured page was
@@ -203,6 +205,8 @@ bit 0 instead (see the scan sequence above).
   `0x54` → `0x53`).
 - UNVERIFIED: whether C2 byte 4 bit 0 is the live button state or a latch that the status read clears.
   Both would explain the observed one-poll pulse per press; the client treats any rising edge as a press.
+  Only a latch would explain a press made while a page is being scanned being visible in the C2 read
+  after the image; if it is a level, that press is lost and the batch ends at the next-sheet wait.
 - Meaning of the image-info fields other than width, height and dpi.
 - Meaning of the HCA reserve token and tail constant, and whether the scanner enforces the `mac + 0000`
   host key form. The token is sent as the captured constant; only one scanner was tested, and it is

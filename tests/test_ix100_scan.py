@@ -39,7 +39,9 @@ class MockIx100:
         self._fed = 0
         self._gap_polls = 0
         self.empty_gap_polls = 0
-        self.button = False  # C2 byte 4 bit 0: the Scan button while a job is running
+        self.button = False  # C2 byte 4 bit 0: a Scan button press held down
+        self.latch = False  # a press the next status read reports and clears
+        self.press_on_read = False  # the user presses Scan while the page image is read
         self._sense = sense()
         self.srv = socket.create_server(("127.0.0.1", 0))
         self.port = self.srv.getsockname()[1]
@@ -47,7 +49,9 @@ class MockIx100:
 
     def _c2(self) -> bytes:
         d = bytearray(0x20)
-        d[4] = 0x01 if self.button else 0x00  # byte 4 bit 0: Scan button (live iX100)
+        pressed = self.button or self.latch
+        self.latch = False  # a status read consumes a latched press
+        d[4] = 0x01 if pressed else 0x00  # byte 4 bit 0: Scan button (live iX100)
         d[5], d[16], d[17], d[18] = 1, 0xE0, 0x80, 0x64  # byte 18 is 0x64 on the live scanner
         if self._fed < self.sheets:
             if self._fed == 0 or self._gap_polls >= self.next_sheet_delay:
@@ -99,6 +103,8 @@ class MockIx100:
             return 0, INFO
         if op == 0x28:
             self._sense = sense(eom=True)
+            if self.press_on_read:
+                self.latch = True  # a Scan press while this page was being scanned
             return 2, b"\0\0" + self.image
         return 0, b""
 
@@ -225,18 +231,31 @@ def test_scan_button_in_c2_ends_the_next_sheet_wait(
     assert presses == [True]
 
 
-def test_button_already_down_does_not_end_the_batch_immediately(
+def test_button_latch_at_start_does_not_end_the_batch_immediately(
     make_mock: type[MockIx100], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The press that started a batch can still be visible in C2 when the first page is done.
+    # The press that started a batch can still be latched when the scan session begins.
     monkeypatch.setattr(scanner, "NEXT_PAGE_POLL", 0.01)
     mock = make_mock(sheets=2, next_sheet_delay=1000)
-    mock.button = True
+    mock.latch = True
     presses: list[bool] = []
     with ScsiChannel("127.0.0.1", MAC, port=mock.port) as ch:
         sheets = list(Scanner(ch).scan(300, "auto", page_wait=0.3, on_button=lambda: presses.append(True)))
     assert len(sheets) == 1  # ended by the page wait, not by the stale press
     assert presses == []
+
+
+def test_press_while_the_page_is_scanned_ends_the_batch_after_that_page(
+    make_mock: type[MockIx100], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(scanner, "NEXT_PAGE_POLL", 0.01)
+    mock = make_mock(sheets=2, next_sheet_delay=1000)
+    mock.press_on_read = True  # pressed before "Page 1" could be reported
+    presses: list[bool] = []
+    with ScsiChannel("127.0.0.1", MAC, port=mock.port) as ch:
+        sheets = list(Scanner(ch).scan(300, "auto", page_wait=30, on_button=lambda: presses.append(True)))
+    assert len(sheets) == 1  # the page being scanned is kept
+    assert presses == [True]
 
 
 def test_page_wait_overrides_the_default(make_mock: type[MockIx100]) -> None:

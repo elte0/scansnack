@@ -36,7 +36,8 @@ New entries go under *Unreleased*. When a release is made, the *Create Release* 
 
 - iX100: pressing Scan while the scanner waits for the next sheet now finishes the batch. The scanner
   reports that press only in its C2 hardware status, not as a UDP notice, so previously the batch ended
-  only at the page-wait timeout.
+  only at the page-wait timeout. A press during a page scan now finishes the batch after that page,
+  instead of only being noticed once the next-sheet wait begins.
 
 ## [0.6.2] - 2026-11-19
 

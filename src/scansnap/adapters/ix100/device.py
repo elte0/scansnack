@@ -260,7 +260,8 @@ class Device:
 
         ``page_wait`` is how long to wait for the next sheet; ``stop`` ends the batch at the next
         page boundary (the physical Scan button or power off). ``on_button`` is called when the
-        scanner reports a Scan press in its C2 status while it waits for the next sheet.
+        scanner reports a Scan press in its C2 status while it scans a page or waits for the next
+        sheet.
         """
         self.connect()
         assert self.ident is not None
