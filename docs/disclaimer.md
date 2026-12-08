@@ -1,7 +1,7 @@
 # Disclaimer: reverse engineering and trademarks
 
 > **Summary.** This is an independent, unofficial project. It documents the Wi-Fi protocol of the
-> ScanSnap iX1500 and iX500 so that a scanner its owner has lawfully acquired can be used with other software. It is not
+> ScanSnap iX1500, iX500 and iX100 so that a scanner its owner has lawfully acquired can be used with other software. It is not
 > affiliated with, endorsed by or supported by PFU or Fujitsu. Use it at your own risk.
 
 ## Contents

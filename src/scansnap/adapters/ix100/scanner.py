@@ -1,0 +1,181 @@
+"""Scan sequence on the iX100 scan channel (TCP 53218).
+
+Verified against one real ScanSnap Home Wi-Fi scan capture (1 page, colour, 300 dpi, simplex).
+See docs/protocol-ix100.md. The command family matches ix500 (D5/D8/E9/D4/C2/03/E0/28/D6),
+but the parameter blocks and image framing differ; iX100 is simplex and returns JPEG image data.
+"""
+
+from __future__ import annotations
+
+import struct
+from collections.abc import Iterator
+
+from ...core.errors import FeedError, NoPaper
+from ...core.model import ImageInfo, Sheet
+from . import wire
+from .scsi import CHECK_CONDITION, ScsiChannel, ScsiError, Sense
+from .wire import ProtocolError
+
+READ_LEN = 0x300000
+MAX_IMAGE = 64 << 20
+DPIS = (150, 200, 300, 600)
+
+# Only the captured 300 dpi / page auto case is verified. Both parameter blocks are sent
+# byte-for-byte as captured: earlier attempts to derive them from the doc put the dpi fields
+# in the wrong place and the scanner rejected E9 with sense 5/0x26.
+E9_BLOCK_300_AUTO = bytes.fromhex("012c012c000028800000a5430500000000000000000000000000000000000000")
+D4_BLOCK_300_AUTO = bytes.fromhex(
+    "000101010000c18080d080808000000100000000"
+    "0000000000000000000000300010012c012c0581"
+    "0d00000028800000a54304000000000000000000"
+    "0000000000000000000000000000000000000000"
+)
+VERIFIED = {("auto", 300)}
+
+
+def check_dpi(dpi: int) -> int:
+    if dpi not in DPIS:
+        raise ValueError(f"dpi must be one of {DPIS}")
+    return dpi
+
+
+def _check_settings(dpi: int, page: str) -> None:
+    if (page, dpi) not in VERIFIED:
+        raise ValueError(
+            f"iX100 scan parameters are only verified for page='auto', dpi=300 "
+            f"(got page={page!r}, dpi={dpi}); see docs/protocol-ix100.md"
+        )
+
+
+def window_block(dpi: int, page: str = "auto") -> bytes:
+    """E9 data block (32 B), captured byte-for-byte for 300 dpi / page auto."""
+    _check_settings(check_dpi(dpi), page)
+    return E9_BLOCK_300_AUTO
+
+
+def mode_block(dpi: int, page: str = "auto") -> bytes:
+    """D4 data block (80 B), captured byte-for-byte for 300 dpi / page auto."""
+    _check_settings(check_dpi(dpi), page)
+    return D4_BLOCK_300_AUTO
+
+
+def parse_image_info(d: bytes) -> ImageInfo:
+    """Parse the READ INFO response (``28 00 80 00 ...``).
+
+    Captured 32-byte payload (300 dpi):
+    ``00000a20 00002950 00000a20 00000e48 0000 012c 012c 0000 0a20 0000 0e4c 0000``
+    => width 2592, height 3656, dpi 300. The dpi pair is 2-byte aligned at +18/+20,
+    unlike the iX500 layout; the exact meaning of +4 (10576) is unknown.
+    """
+    if len(d) < 22:
+        raise ProtocolError(f"short image info {d.hex()}")
+    w = struct.unpack_from(">I", d, 0)[0]
+    hmax = struct.unpack_from(">I", d, 4)[0]
+    h = struct.unpack_from(">I", d, 12)[0]
+    dx, dy = struct.unpack_from(">HH", d, 18)
+    if not (0 < w < 20000 and 0 < h < 20000):
+        raise ProtocolError(f"implausible image size {w}x{h}: {d.hex()}")
+    return ImageInfo(w, hmax or h, h, dx or 300, dy or dx or 300)
+
+
+def _sense_error(msg: str, sense: Sense) -> Exception:
+    reason = sense.medium_error
+    return FeedError(reason, str(sense)) if reason else ScsiError(msg, sense)
+
+
+def _read_cdb() -> bytes:
+    # Observed: 28 00 00 02 00 00 30 00 00 00 00 00 (front, index 0)
+    return bytes([0x28, 0, 0x00, 0x02, 0x00, 0x00]) + READ_LEN.to_bytes(3, "big") + bytes([0, 0, 0])
+
+
+def _info_cdb() -> bytes:
+    # Observed: 28 00 80 00 00 00 00 00 20 00 00 00
+    return bytes([0x28, 0, 0x80, 0, 0, 0, 0, 0, 0x20, 0, 0, 0])
+
+
+def _extract_jpeg(data: bytes) -> bytes:
+    start = data.find(b"\xff\xd8\xff")
+    if start < 0:
+        raise ScsiError(f"no JPEG marker in scan data ({len(data)} bytes)")
+    end = data.rfind(b"\xff\xd9")
+    if end < start:
+        raise ScsiError("truncated JPEG in scan data")
+    return data[start : end + 2]
+
+
+class Scanner:
+    """Scan sequence on an open scan channel. iX100 is simplex (front side only)."""
+
+    def __init__(self, channel: ScsiChannel):
+        self.ch = channel
+
+    def _read_image(self) -> bytes:
+        """Read one image. iX100 returns JPEG data in a CHECK CONDITION response (EOM)."""
+        parts: list[bytes] = []
+        for _chunk in range(256):
+            r = self.ch.command(_read_cdb(), in_len=READ_LEN)
+            sense = self.ch.request_sense() if r.status == CHECK_CONDITION else None
+            if sense is not None and not sense.eom:
+                raise _sense_error("read failed", sense)
+            if r.status not in (0, CHECK_CONDITION):
+                raise ScsiError(f"read status {r.status}")
+            # Strip the 2-byte per-chunk header when present (same convention as ix500).
+            data = r.data[2:] if len(r.data) >= 2 else r.data
+            parts.append(data)
+            if sum(map(len, parts)) > MAX_IMAGE:
+                raise ScsiError(f"image larger than {MAX_IMAGE >> 20} MB without an end")
+            if sense is not None:  # EOM
+                return _extract_jpeg(b"".join(parts))
+            # UNVERIFIED: multi-chunk continuation never observed on iX100.
+        raise ScsiError("image has more than 256 chunks")
+
+    def scan(self, dpi: int = 300, page: str = "auto") -> Iterator[Sheet]:
+        """Scan one or more sheets (simplex). Raises NoPaper if feeder is empty."""
+        ch = self.ch
+        check_dpi(dpi)
+        # Image-stream setup matches the capture exactly.
+        ch.checked(bytes.fromhex("d50000000808"), out=b"\0" * 8, in_len=8)
+        ch.checked(bytes.fromhex("d80000000000"))
+        ch.checked(bytes.fromhex("e9000000000000200000"), out=window_block(dpi, page))
+        ch.checked(bytes.fromhex("d40000005000"), out=mode_block(dpi, page))
+        ch.hardware_status()
+        ch.request_sense()
+
+        sheets = 0
+        while True:
+            r = ch.command(bytes.fromhex("e00000000000"))  # E0 feed/start
+            if r.status == CHECK_CONDITION:
+                sense = ch.request_sense()
+                if sense.no_paper:
+                    if sheets == 0:
+                        raise NoPaper("no paper in feeder")
+                    return
+                raise _sense_error("feed failed", sense)
+            if r.status:
+                raise ScsiError(f"feed status {r.status}")
+
+            front = self._read_image()
+            # _read_image() consumed the REQUEST SENSE for the image CHECK CONDITION (EOM).
+            # Capture then: C2, READ INFO, C2 polls.
+            ch.hardware_status()
+            info = parse_image_info(ch.checked(_info_cdb(), in_len=0x20).data)
+            ch.hardware_status()
+            sheets += 1
+            yield Sheet(front, None, info)
+            # iX100 is simplex/manual feed; capture showed a single sheet then polling/end.
+            # # UNVERIFIED: multi-sheet/manual-feed continuation.
+            return
+
+
+def release(ip: str, mac: bytes) -> None:
+    """End scan session: D8 then D6 on a fresh connection (matches capture stream 73)."""
+    with ScsiChannel(ip, mac, timeout=10.0) as ch:
+        try:
+            ch.hardware_status()
+        except (OSError, ScsiError, wire.ProtocolError):
+            pass
+        try:
+            ch.checked(bytes.fromhex("d80000000000"))
+        except (OSError, ScsiError, wire.ProtocolError):
+            pass
+        ch.checked(bytes.fromhex("d60000000000"))

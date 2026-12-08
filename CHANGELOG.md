@@ -9,6 +9,13 @@ New entries go under *Unreleased*. When a release is made, the *Create Release* 
 
 ## [Unreleased]
 
+### Added
+
+- iX100 support on the command line (`scansnap ix100`): discovery, device info, scans and scanning on the
+  scanner's Scan button. The app recognizes the iX100 on its own. Scans at 300 dpi with automatic page
+  size are supported (grayscale is converted on the computer); the iX100 is simplex and is set up once
+  with ScanSnap Home, like the iX500.
+
 ## [0.6.2] - 2026-11-19
 
 ### Added

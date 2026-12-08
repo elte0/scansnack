@@ -12,7 +12,7 @@ models without Wi-Fi cannot be supported. How the supported models speak over Wi
 | ScanSnap iX1400 | USB | Not supported | USB only; ScanSnack talks to scanners over the network. |
 | ScanSnap iX1300 | Wi-Fi + USB | Not supported | Wi-Fi protocol not examined yet; captures welcome. |
 | ScanSnap iX500 | Wi-Fi + USB | Supported | Tested on firmware 0U00; needs a one-time Wi-Fi setup with ScanSnap Home, see below. See the [iX500 protocol](protocol-ix500.md). |
-| ScanSnap iX100 | Wi-Fi + USB | Not supported | Wi-Fi protocol not examined yet; captures welcome. |
+| ScanSnap iX100 | Wi-Fi + USB | Supported | Tested on firmware 0V00; scan settings are limited to 300 dpi/auto for now. Needs a one-time Wi-Fi setup with ScanSnap Home, see below. See the [iX100 protocol](protocol-ix100.md). |
 | ScanSnap SV600 | USB | Not supported | USB only; ScanSnack talks to scanners over the network. |
 | ScanSnap N1800 | Ethernet | Not supported | Network protocol not examined yet. |
 | ScanSnap S1500 | USB | Not supported | USB only; ScanSnack talks to scanners over the network. |
@@ -45,6 +45,25 @@ line (`scansnap ix500`) recognize it on their own. Before ScanSnack can connect:
 
 Grayscale is scanned in color and converted on the computer. Details are in the
 [iX500 protocol](protocol-ix500.md).
+
+## iX100
+
+The iX100 uses the same `VENS` dialect and the same scan command family as the iX500, but reserves the
+scanner through the control channel and is simplex. The app and the command line (`scansnap ix100`)
+recognize it on its own. Before ScanSnack can connect:
+
+1. Add the scanner's Wi-Fi network and this computer once with ScanSnap Home; the client then reuses the
+   registered host entry. UNVERIFIED: whether a factory-reset iX100 accepts a new host without ScanSnap
+   Home (the capture only covers a scanner that ScanSnap Home had paired).
+2. Keep the same network interface: the host key is derived from its MAC address.
+
+Only scans at 300 dpi with automatic page size are verified so far; colour and grayscale (converted on the
+computer) are supported. The iX100 is simplex. Details are in the
+[iX100 protocol](protocol-ix100.md).
+
+On macOS, allow ScanSnack (or the terminal running `scansnap`) access to the local network under
+*System Settings → Privacy & Security → Local Network*. Without it the scanner cannot be reached, even
+though `ping` works.
 
 ## Help with another model
 

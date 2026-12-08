@@ -1,8 +1,8 @@
 # ScanSnack
 
-Use the ScanSnap iX1500 or iX500 over Wi-Fi without ScanSnap Home: an independent client for their proprietary
-protocol, an AirScan bridge that makes the scanner show up in Image Capture and Preview on the Mac, a
-desktop app (PySide6) and an iOS app (BeeWare). The Python package is called `scansnap-bridge` and
+Use the ScanSnap iX1500, iX500 or iX100 over Wi-Fi without ScanSnap Home: an independent client for their
+proprietary protocol, an AirScan bridge that makes the scanner show up in Image Capture and Preview on the
+Mac, a desktop app (PySide6) and an iOS app (BeeWare). The Python package is called `scansnap-bridge` and
 provides the commands `scansnap` and `scansnap-app`.
 
 > **Unofficial project.** Not affiliated with or endorsed by PFU or Fujitsu. ScanSnap is a trademark of
@@ -34,6 +34,8 @@ provides the commands `scansnap` and `scansnap-app`.
 uv sync
 uv run scansnap --ip <scanner-ip> claim        # create our own user + profile, then select it on the panel
 uv run scansnap --ip <scanner-ip> scan --mode color --dpi 300 --out scans/
+uv run scansnap ix500 --ip <scanner-ip> scan  # iX500: scan from the manual feeder
+uv run scansnap ix100 --ip <scanner-ip> scan  # iX100: colour 300 dpi, page size auto
 uv run scansnap --ip <scanner-ip> serve        # AirScan bridge for Image Capture and Preview
 uv run --extra app scansnap-app                # desktop app
 ```
@@ -52,7 +54,8 @@ Ready-made apps for macOS (Apple Silicon and Intel), Windows (x64 and ARM64) and
 - [AirScan bridge](docs/airscan.md) – scanning from Image Capture and Preview: start, options, limits,
   troubleshooting
 - [Protocol](docs/protocol.md) – overview of the Wi-Fi protocols, with one write-up per model
-  ([iX1500](docs/protocol-ix1500.md), [iX500](docs/protocol-ix500.md)), each including its open questions
+  ([iX1500](docs/protocol-ix1500.md), [iX500](docs/protocol-ix500.md),
+  [iX100](docs/protocol-ix100.md)), each including its open questions
 - [Models](docs/models.md) – which ScanSnap models ScanSnack supports
 - [Architecture decisions](docs/adr/README.md) – architecture and protocol decisions (ADRs)
 - [Apps](docs/apps.md) – desktop and iOS app, eSCL bridge, packaging, releases
