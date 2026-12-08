@@ -39,6 +39,7 @@ class MockIx100:
         self._fed = 0
         self._gap_polls = 0
         self.empty_gap_polls = 0
+        self.button = False  # C2 byte 4 bit 0: the Scan button while a job is running
         self._sense = sense()
         self.srv = socket.create_server(("127.0.0.1", 0))
         self.port = self.srv.getsockname()[1]
@@ -46,6 +47,7 @@ class MockIx100:
 
     def _c2(self) -> bytes:
         d = bytearray(0x20)
+        d[4] = 0x01 if self.button else 0x00  # byte 4 bit 0: Scan button (live iX100)
         d[5], d[16], d[17], d[18] = 1, 0xE0, 0x80, 0x64  # byte 18 is 0x64 on the live scanner
         if self._fed < self.sheets:
             if self._fed == 0 or self._gap_polls >= self.next_sheet_delay:
@@ -204,6 +206,37 @@ def test_stop_ends_the_next_sheet_wait(make_mock: type[MockIx100], monkeypatch: 
     assert len(sheets) == 1  # the page already in progress is kept
     assert time.monotonic() - started < 2.0
     assert mock.empty_gap_polls > 0
+
+
+def test_scan_button_in_c2_ends_the_next_sheet_wait(
+    make_mock: type[MockIx100], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(scanner, "NEXT_PAGE_POLL", 0.01)
+    mock = make_mock(sheets=2, next_sheet_delay=1000)  # the second sheet never appears
+    presses: list[bool] = []
+    timer = threading.Timer(0.2, lambda: setattr(mock, "button", True))
+    timer.start()
+    try:
+        with ScsiChannel("127.0.0.1", MAC, port=mock.port) as ch:
+            sheets = list(Scanner(ch).scan(300, "auto", page_wait=30, on_button=lambda: presses.append(True)))
+    finally:
+        timer.cancel()
+    assert len(sheets) == 1  # the page already in progress is kept
+    assert presses == [True]
+
+
+def test_button_already_down_does_not_end_the_batch_immediately(
+    make_mock: type[MockIx100], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The press that started a batch can still be visible in C2 when the first page is done.
+    monkeypatch.setattr(scanner, "NEXT_PAGE_POLL", 0.01)
+    mock = make_mock(sheets=2, next_sheet_delay=1000)
+    mock.button = True
+    presses: list[bool] = []
+    with ScsiChannel("127.0.0.1", MAC, port=mock.port) as ch:
+        sheets = list(Scanner(ch).scan(300, "auto", page_wait=0.3, on_button=lambda: presses.append(True)))
+    assert len(sheets) == 1  # ended by the page wait, not by the stale press
+    assert presses == []
 
 
 def test_page_wait_overrides_the_default(make_mock: type[MockIx100]) -> None:

@@ -254,11 +254,13 @@ class Device:
         detect_color: bool = False,
         page_wait: float | None = None,
         stop: threading.Event | None = None,
+        on_button: Callable[[], None] | None = None,
     ) -> Iterator[Sheet]:
         """Scan a batch. ``detect_color`` converts pages without color content to grayscale.
 
         ``page_wait`` is how long to wait for the next sheet; ``stop`` ends the batch at the next
-        page boundary (the physical Scan button or power off).
+        page boundary (the physical Scan button or power off). ``on_button`` is called when the
+        scanner reports a Scan press in its C2 status while it waits for the next sheet.
         """
         self.connect()
         assert self.ident is not None
@@ -282,7 +284,7 @@ class Device:
         try:
             with ScsiChannel(self.ip, self.ident.mac) as ch:
                 self._scan_ch = ch
-                for sheet in Scanner(ch).scan(dpi, self.page, page_wait=wait, stop=stop):
+                for sheet in Scanner(ch).scan(dpi, self.page, page_wait=wait, stop=stop, on_button=on_button):
                     yield Sheet(fix(sheet.front), None, sheet.info)
         except BaseException:
             failed = True

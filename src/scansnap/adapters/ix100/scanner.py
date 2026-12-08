@@ -9,10 +9,9 @@ but the parameter blocks and image framing differ; iX100 is simplex and returns 
 from __future__ import annotations
 
 import struct
-import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 from ...core.errors import FeedError, NoPaper
 from ...core.model import ImageInfo, Sheet
@@ -25,6 +24,10 @@ MAX_IMAGE = 64 << 20
 DPIS = (150, 200, 300, 600)
 
 FEEDER_EMPTY = 0x80  # C2 byte 3, confirmed on the live iX100 (same layout as the iX500)
+# C2 byte 4 bit 0. Pressing the physical Scan button while a scan job is running sends no UDP
+# notice; the button shows up here instead (confirmed on the live iX100, three presses were
+# visible as three pulses). At idle the scanner also sends the UDP notice, so that path stays.
+SCAN_BUTTON = 0x01
 # Wait for the next manual sheet. The capture switched byte 18 from 0x54 to 0x53 after ~9.3 s,
 # but the live iX100 kept byte 18 at 0x64 with an empty feeder and with a sheet inserted.
 NEXT_PAGE_TIMEOUT = 10.0
@@ -139,7 +142,12 @@ class Scanner:
             # UNVERIFIED: multi-chunk continuation never observed on iX100.
         raise ScsiError("image has more than 256 chunks")
 
-    def _next_page(self, timeout: float | None = None, stop: threading.Event | None = None) -> bool:
+    def _next_page(
+        self,
+        timeout: float | None = None,
+        stop: threading.Event | None = None,
+        on_button: Callable[[], None] | None = None,
+    ) -> bool:
         """Whether another sheet is inserted within the manual-feed window.
 
         The live iX100 reports the feeder bit (C2 byte 3) and keeps byte 18 at ``0x64`` both with
@@ -147,22 +155,28 @@ class Scanner:
         after about 9 s, but that transition was not reproducible live, so the batch ends when no
         sheet arrives within ``timeout`` (default 10 s, mirroring ScanSnap Home in the capture).
         ``stop`` ends the wait immediately at a page boundary (Scan button or power off).
-        # UNVERIFIED: whether ScanSnap Home waits longer in other modes; the meaning of byte 18.
+
+        A Scan press during a running job sends no UDP notice; it appears as C2 byte 4 bit 0
+        instead. ``on_button`` is called when that bit rises and the wait ends after the current
+        page. ``# UNVERIFIED: the meaning of byte 18.``
         """
         deadline = time.monotonic() + (NEXT_PAGE_TIMEOUT if timeout is None else timeout)
-        last: bytes | None = None
-        logged = 0.0
+        clear = False  # only a press seen after a released button counts
         while True:
             if stop is not None and stop.is_set():
                 return False
             status = self.ch.hardware_status()
-            now = time.monotonic()
-            # Diagnostics for the Scan button: show the C2 bytes when they change, but keep the log
-            # readable if an unrelated counter in the status updates on every poll.
-            if status != last and (last is None or now - logged >= 1.0 or status[3:5] != last[3:5]):
-                print(f"C2 status: {status.hex(' ')}", file=sys.stderr, flush=True)
-                logged = now
-            last = status
+            if status[4] & SCAN_BUTTON:
+                # The press that started this batch may still be visible, so wait for a release
+                # first. Otherwise the batch would end right after its first page.
+                if clear:
+                    if on_button is not None:
+                        on_button()
+                    if stop is not None:
+                        stop.set()
+                    return False
+            else:
+                clear = True
             if not status[3] & FEEDER_EMPTY:
                 return True
             remaining = deadline - time.monotonic()
@@ -182,6 +196,7 @@ class Scanner:
         *,
         page_wait: float | None = None,
         stop: threading.Event | None = None,
+        on_button: Callable[[], None] | None = None,
     ) -> Iterator[Sheet]:
         """Scan sheets until the manual feeder stays empty (simplex). Raises NoPaper before page 1."""
         ch = self.ch
@@ -215,7 +230,7 @@ class Scanner:
             ch.hardware_status()
             sheets += 1
             yield Sheet(front, None, info)
-            if not self._next_page(page_wait, stop):
+            if not self._next_page(page_wait, stop, on_button):
                 return
 
 

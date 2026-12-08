@@ -56,6 +56,7 @@ class WatchDevice(Protocol):
         detect_color: bool = False,
         page_wait: float | None = None,
         stop: threading.Event | None = None,
+        on_button: Callable[[], None] | None = None,
     ) -> Iterator[Sheet]: ...
 
 
@@ -207,6 +208,7 @@ class BatchRunner:
                 detect_color=self.detect_color,
                 page_wait=self.page_wait,
                 stop=self._stop,
+                on_button=self.press,
             ):
                 sheets.append(sheet)
                 channels = jpeg_info(sheet.front)[2]

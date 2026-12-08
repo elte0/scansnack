@@ -144,7 +144,7 @@ class ScsiChannel:
 
     def hardware_status(self, length: int) -> bytes:
         """C2 status (iX1500: 0x30 B, iX500: 0x20 B). Byte 3 bit 7: feeder empty (both models); byte 4 bit 0:
-        scan button (iX1500, UNVERIFIED on the iX500)."""
+        scan button (iX1500 and iX100 live; UNVERIFIED on the iX500)."""
         cdb = bytes([0xC2, 0, 0, 0, 0, 0, 0, 0, length, 0])
         data = self.checked(cdb, in_len=length).data
         if len(data) < 8:

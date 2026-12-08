@@ -119,11 +119,17 @@ For another sheet, repeat `E0` (step 7) and the read/info steps on the same conn
 reports the feeder bit in C2 byte 3 (`0x80` = empty); when a sheet is inserted the bit clears and the next
 `E0` feeds it. Live tests scanned three sheets this way.
 
-No reliable end-of-batch signal was observed: with an empty feeder the live scanner kept C2 byte 18 at
-`0x64`, both before and after a sheet was inserted. The capture showed `0x54` for about 9.3 s after the
-page and then `0x53`, but that transition was not reproducible. The client therefore waits up to 10 s for
-another sheet (the capture's window) and then ends the session. UNVERIFIED: the meaning of byte 18 and
-whether ScanSnap Home waits longer in other modes.
+No reliable end-of-batch signal in byte 18 was observed: with an empty feeder the live scanner kept C2
+byte 18 at `0x64`, both before and after a sheet was inserted. The capture showed `0x54` for about 9.3 s
+after the page and then `0x53`, but that transition was not reproducible. The client therefore waits up
+to 10 s for another sheet (the capture's window) and then ends the session. UNVERIFIED: the meaning of
+byte 18 and whether ScanSnap Home waits longer in other modes.
+
+The **Scan button while a job is running** does not send a UDP notice. It is reported in C2 byte 4
+bit 0, which reads `0x01` while the button is pressed and clears again; three presses during the
+next-sheet wait produced three pulses in a live test. The client polls C2 during the wait and ends the
+batch on the rising edge, keeping the page that was already scanned. UNVERIFIED: whether the bit is a
+live button state or a latch that the status read clears.
 
 The READ reply has CHECK CONDITION status and carries the page. Its payload begins with a short header,
 then the JPEG (`FF D8 FF … FF D9`); the client searches for the markers. The captured page was
@@ -173,7 +179,9 @@ the page height at 12 and the dpi pair at 18/20. UNVERIFIED: the meaning of the 
 ## Button and power notices (UDP)
 
 Same 48-byte shape as the iX500: `u32 0x30 | VENS | u32 event | u32 0 | u8 counter at 16`, repeated three
-times about 0.5 s apart. Events observed/used: button `0x01`, power off `0x10`, power on `0x21`.
+times about 0.5 s apart. Events observed/used: button `0x01`, power off `0x10`, power on `0x21`. The
+button notice is only sent while the scanner is idle; a press during a running job appears in C2 byte 4
+bit 0 instead (see the scan sequence above).
 
 ## Differences from the iX500
 
@@ -193,6 +201,8 @@ times about 0.5 s apart. Events observed/used: button `0x01`, power off `0x10`, 
 - Multi-sheet behaviour is verified for three sheets while a sheet is inserted within the wait window;
   UNVERIFIED: how long ScanSnap Home waits, and the meaning of C2 byte 18 (live `0x64`, capture
   `0x54` → `0x53`).
+- UNVERIFIED: whether C2 byte 4 bit 0 is the live button state or a latch that the status read clears.
+  Both would explain the observed one-poll pulse per press; the client treats any rising edge as a press.
 - Meaning of the image-info fields other than width, height and dpi.
 - Meaning of the HCA reserve token and tail constant, and whether the scanner enforces the `mac + 0000`
   host key form. The token is sent as the captured constant; only one scanner was tested, and it is

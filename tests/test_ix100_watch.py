@@ -39,6 +39,7 @@ class FakeDevice:
         self.connected = True
         self.aborted = False
         self.during_batch: Callable[[], None] | None = None
+        self.on_button: Callable[[], None] | None = None
         self.calls: list[tuple[ScanSettings, bool, float | None]] = []
 
     def connect(self) -> None:
@@ -60,8 +61,10 @@ class FakeDevice:
         detect_color: bool = False,
         page_wait: float | None = None,
         stop: threading.Event | None = None,
+        on_button: Callable[[], None] | None = None,
     ) -> Iterator[Sheet]:
         self.calls.append((settings, detect_color, page_wait))
+        self.on_button = on_button
         batch = self.batches.pop(0)
         for n, page in enumerate(batch):
             yield page
@@ -115,6 +118,19 @@ def test_button_press_ends_the_batch_at_the_next_page(tmp_path: Path, settings: 
     assert b"/Count 1 " in path.read_bytes()  # only the page already in progress
     assert "Scan button: starting a batch." in messages
     assert "Scan button: finishing the batch." in messages
+
+
+def test_scan_button_seen_in_the_c2_status_ends_the_batch(tmp_path: Path, settings: ScanSettings) -> None:
+    messages: list[str] = []
+    device = FakeDevice([[sheet(), sheet()]])
+    runner = BatchRunner(device, tmp_path, settings, page_wait=30, once=True, log=messages.append)
+    # The real scanner reports a mid-batch press in C2, and the watch loop turns it into press().
+    device.during_batch = lambda: device.on_button()  # pyright: ignore[reportOptionalCall]
+    runner.press()
+    runner.run()
+    assert "Scan button: finishing the batch." in messages
+    path = next(tmp_path.glob("*.pdf"))
+    assert b"/Count 1 " in path.read_bytes()
 
 
 def test_power_off_ends_the_batch_and_saves_the_pages(tmp_path: Path, settings: ScanSettings) -> None:
