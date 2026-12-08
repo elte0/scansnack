@@ -9,6 +9,7 @@ but the parameter blocks and image framing differ; iX100 is simplex and returns 
 from __future__ import annotations
 
 import struct
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -149,10 +150,19 @@ class Scanner:
         # UNVERIFIED: whether ScanSnap Home waits longer in other modes; the meaning of byte 18.
         """
         deadline = time.monotonic() + (NEXT_PAGE_TIMEOUT if timeout is None else timeout)
+        last: bytes | None = None
+        logged = 0.0
         while True:
             if stop is not None and stop.is_set():
                 return False
             status = self.ch.hardware_status()
+            now = time.monotonic()
+            # Diagnostics for the Scan button: show the C2 bytes when they change, but keep the log
+            # readable if an unrelated counter in the status updates on every poll.
+            if status != last and (last is None or now - logged >= 1.0 or status[3:5] != last[3:5]):
+                print(f"C2 status: {status.hex(' ')}", file=sys.stderr, flush=True)
+                logged = now
+            last = status
             if not status[3] & FEEDER_EMPTY:
                 return True
             remaining = deadline - time.monotonic()

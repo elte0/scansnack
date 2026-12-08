@@ -191,6 +191,7 @@ class Device:
                     continue
                 try:
                     self._listeners.append(Listener(self.ip, port, self._notified))
+                    print(f"Listening for scanner notices on UDP {port}.", file=sys.stderr, flush=True)
                 except OSError as e:
                     print(f"UDP {port} not available: {e}", file=sys.stderr)
             if self._poller is None or not self._poller.is_alive():
@@ -201,6 +202,7 @@ class Device:
     def _notified(self, note: Notification) -> None:
         if self._closed.is_set():
             return
+        print(f"Scanner notice: event {note.event:#04x}, counter {note.counter}.", file=sys.stderr, flush=True)
         if note.event == BUTTON and self.on_button:
             self.on_button()
         elif note.event == POWER_OFF:

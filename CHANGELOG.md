@@ -27,7 +27,8 @@ New entries go under *Unreleased*. When a release is made, the *Create Release* 
 
 - iX100: `scansnap ix100 watch` logs what starts and ends a batch (the discovered scanner, the Scan
   button, closing the lid or switching the scanner off, and the page-wait timeout), so the setup can be
-  checked from the log.
+  checked from the log. It also reports the UDP notification ports it listens on, every scanner notice it
+  receives, and the C2 status while it waits for the next sheet, which helps diagnose the Scan button.
 
 ## [0.6.2] - 2026-11-19
 
