@@ -37,6 +37,7 @@ uv run scansnap --ip <scanner-ip> claim        # create our own user + profile, 
 uv run scansnap --ip <scanner-ip> scan --mode color --dpi 300 --out scans/
 uv run scansnap ix500 --ip <scanner-ip> scan  # iX500: scan from the manual feeder
 uv run scansnap ix100 --ip <scanner-ip> scan  # iX100: colour 300 dpi, page size auto
+uv run scansnap ix100 --ip <scanner-ip> watch --out scans/  # iX100: one PDF per manual-feed batch
 uv run scansnap --ip <scanner-ip> serve        # AirScan bridge for Image Capture and Preview
 uv run --extra app scansnap-app                # desktop app
 ```

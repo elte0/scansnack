@@ -43,6 +43,10 @@ described in the [protocol write-ups](protocol.md).
   one after another, inserting the next within about ten seconds.
 - **Saved right away** – every scan becomes its own PDF in the folder you choose, named after date and
   time. Pages scanned before a paper jam are kept.
+- **One PDF per manual-feed batch** – on an iX100, `scansnap ix100 watch` writes a single PDF for each
+  batch: insert a sheet to start, keep feeding, and press *Scan*, pause or close the scanner to finish.
+  Pages without colour content are stored as grayscale. This command is the engine behind the
+  [Home Assistant app](https://github.com/giannello/scansnack-ha).
 - **Document list** – your scans stay in the list across restarts. Open a document to rotate, delete or
   reorder pages (drag and drop) and rename it; *Save Changes* rewrites the PDF.
 - **Clear help for paper problems** – paper jam, double feed, open cover and similar errors come with a

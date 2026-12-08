@@ -6,8 +6,10 @@ import argparse
 import datetime as dt
 import queue
 import sys
+import time
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 from ..adapters.ix100 import wire
 from ..adapters.ix100.control import ControlError
@@ -40,6 +42,66 @@ def _save(sheets: Iterable[Sheet], out: Path) -> int:
 
 def _scan_dir(base: Path) -> Path:
     return base / dt.datetime.now().strftime("%Y-%m-%d_%H.%M.%S")
+
+
+def _wait_for_identity(path: Path) -> None:
+    while not path.exists():
+        print(
+            f"Waiting for the paired-host identity at {path}.\n"
+            "Copy ix100.json from the computer that ScanSnap Home paired with the scanner "
+            "(including that computer's MAC address).",
+            file=sys.stderr,
+            flush=True,
+        )
+        time.sleep(10)
+
+
+def _watch_ip(args: argparse.Namespace) -> str:
+    if args.ip:
+        return args.ip
+    while True:
+        found = discover(local_mac(), timeout=2.0)
+        if found:
+            return found[0].ip
+        print("No iX100 found; retrying (Ctrl+C quits).", file=sys.stderr, flush=True)
+        time.sleep(5)
+
+
+def _watch(args: argparse.Namespace) -> None:
+    """One PDF per batch; paper insertion or the Scan button starts it."""
+    import signal
+
+    from .ix100_watch import BatchRunner
+
+    if args.require_identity:
+        _wait_for_identity(args.identity)
+    ip = _watch_ip(args)
+    # The scanner is always asked for color; "auto" converts pages without color content to gray.
+    settings = ScanSettings("color" if args.mode in ("auto", "color") else "gray", VERIFIED_DPI, False)
+    device = Device(ip, args.identity, crop=not args.no_crop)
+    runner = BatchRunner(
+        device,
+        args.out,
+        settings,
+        detect_color=args.mode == "auto",
+        page_wait=args.page_wait,
+        once=args.once,
+    )
+    device.on_button = runner.press
+    device.on_power_off = runner.power_off
+
+    def _quit(signum: int, frame: Any) -> None:
+        runner.quit()
+
+    previous: dict[int, Any] = {}
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        previous[sig] = signal.signal(sig, _quit)
+    try:
+        runner.run()
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+        device.disconnect()
 
 
 def _serve(args: argparse.Namespace, ip: str) -> None:
@@ -83,6 +145,13 @@ def main(argv: list[str]) -> None:
     sub.add_parser("info", help="model, firmware, identity and paper state")
     sc = sub.add_parser("scan", help="scan the sheet in the manual feeder")
     ls = sub.add_parser("listen", help="scan on every press of the scanner's Scan button")
+    wt = sub.add_parser("watch", help="one PDF per manual-feed batch, started by paper or Scan")
+    wt.add_argument("--out", type=Path, default=Path("scans"))
+    wt.add_argument("--mode", choices=["auto", "color", "gray"], default="auto")
+    wt.add_argument("--page-wait", type=float, default=20.0, help="seconds to wait for the next sheet")
+    wt.add_argument("--once", action="store_true", help="scan one batch and exit")
+    wt.add_argument("--require-identity", action="store_true", help="wait for the identity file")
+    wt.add_argument("--no-crop", action="store_true", help="whole scan area instead of cropping to the paper")
     sv = sub.add_parser("serve", help="eSCL/AirScan server with Bonjour advertisement")
     sv.add_argument("--port", type=int, default=8090)
     sv.add_argument("--name", help="name in the scan dialog (default: model reported by the scanner)")
@@ -104,6 +173,9 @@ def main(argv: list[str]) -> None:
         from ..adapters.scansnap_wifi import wire as shared_wire
 
         shared_wire.DEBUG = True
+
+    if args.cmd == "watch":
+        return _watch(args)
 
     if args.cmd == "discover":
         for s in discover(local_mac(), target=args.ip or "255.255.255.255"):

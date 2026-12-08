@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import io
 import sys
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from PIL import Image
-
-from ...core.images import process
+from ...core.images import has_color, process, to_gray
 from ...core.model import ScannerCapabilities, ScanSettings, Sheet
 from ...core.report import DeviceDiagnostics
 from . import wire
@@ -18,7 +15,7 @@ from .control import Control, ControlError, HostIdentity
 from .discovery import Heartbeat, ScannerInfo, discover, local_ip_for
 from .identity import DEFAULT_PATH, load_or_create, local_mac
 from .notify import BUTTON, POWER_OFF, POWER_ON, STARTUP_PORT, Listener, Notification
-from .scanner import DPIS, FEEDER_EMPTY, Scanner, release
+from .scanner import DPIS, FEEDER_EMPTY, NEXT_PAGE_TIMEOUT, Scanner, release
 from .scsi import ScsiChannel, ScsiError
 
 DISCOVERY_ATTEMPTS = 3
@@ -29,14 +26,6 @@ POLL_FAILURES = 4
 
 def nearest_dpi(dpi: int) -> int:
     return min(DPIS, key=lambda d: abs(d - dpi))
-
-
-def to_gray(jpeg: bytes) -> bytes:
-    im = Image.open(io.BytesIO(jpeg))
-    dpi = im.info.get("dpi")
-    buf = io.BytesIO()
-    im.convert("L").save(buf, "JPEG", quality=90, **({"dpi": dpi} if dpi else {}))
-    return buf.getvalue()
 
 
 class Device:
@@ -55,10 +44,12 @@ class Device:
         rotate: bool = False,
         crop: bool = True,
         on_button: Callable[[], None] | None = None,
+        on_power_off: Callable[[], None] | None = None,
     ):
         self.ip, self.identity_path = ip, identity_path
         self.page, self.rotate, self.crop = page, rotate, crop
         self.on_button = on_button
+        self.on_power_off = on_power_off
         self.info: ScannerInfo | None = None
         self.ident: HostIdentity | None = None
         self._lock = threading.Lock()
@@ -110,6 +101,12 @@ class Device:
 
     def paper_loaded(self) -> bool | None:
         return self._paper
+
+    def abort_scan(self) -> None:
+        """Wakes a scan blocked on the scan channel (power off, shutdown); safe from any thread."""
+        ch = self._scan_ch
+        if ch is not None:
+            ch.interrupt()
 
     def _poll(self, stop: threading.Event) -> None:
         ch: ScsiChannel | None = None
@@ -208,6 +205,8 @@ class Device:
             self.on_button()
         elif note.event == POWER_OFF:
             self._registered = False
+            if self.on_power_off:
+                self.on_power_off()
         elif note.event == POWER_ON:
             with self._lock:
                 if self._closed.is_set():
@@ -245,15 +244,33 @@ class Device:
             except Exception as e:  # noqa: BLE001
                 print(f"HCA release failed: {e}", file=sys.stderr)
 
-    def scan(self, settings: ScanSettings, *, whiten: bool = False) -> Iterator[Sheet]:
+    def scan(
+        self,
+        settings: ScanSettings,
+        *,
+        whiten: bool = False,
+        detect_color: bool = False,
+        page_wait: float | None = None,
+        stop: threading.Event | None = None,
+    ) -> Iterator[Sheet]:
+        """Scan a batch. ``detect_color`` converts pages without color content to grayscale.
+
+        ``page_wait`` is how long to wait for the next sheet; ``stop`` ends the batch at the next
+        page boundary (the physical Scan button or power off).
+        """
         self.connect()
         assert self.ident is not None
         dpi = nearest_dpi(settings.dpi)
+        wait = NEXT_PAGE_TIMEOUT if page_wait is None else page_wait
 
         def fix(jpeg: bytes) -> bytes:
             if self.rotate or self.crop or whiten:
                 jpeg = process(jpeg, dpi, rotate=self.rotate, crop=self.crop, whiten_background=whiten)
-            return to_gray(jpeg) if settings.mode == "gray" else jpeg
+            if settings.mode == "gray":
+                return to_gray(jpeg)
+            if detect_color and not has_color(jpeg):
+                return to_gray(jpeg)
+            return jpeg
 
         self._scanning.set()
         with self._poll_lock:
@@ -263,7 +280,7 @@ class Device:
         try:
             with ScsiChannel(self.ip, self.ident.mac) as ch:
                 self._scan_ch = ch
-                for sheet in Scanner(ch).scan(dpi, self.page):
+                for sheet in Scanner(ch).scan(dpi, self.page, page_wait=wait, stop=stop):
                     yield Sheet(fix(sheet.front), None, sheet.info)
         except BaseException:
             failed = True

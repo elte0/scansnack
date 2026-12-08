@@ -1,0 +1,149 @@
+"""One PDF per batch: paper/button state machine, atomic saving and stop routes."""
+
+from __future__ import annotations
+
+import datetime as dt
+import threading
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+
+from helpers import jpeg
+from scansnap.app.ix100_watch import BatchRunner, pdf_path, save_pdf
+from scansnap.core.model import ImageInfo, ScanSettings, Sheet
+
+INFO = ImageInfo(40, 60, 60, 300, 300)
+
+
+def sheet(mode: str = "RGB", color: str | tuple[int, int, int] = "white") -> Sheet:
+    return Sheet(jpeg(40, 60, color, mode=mode), None, INFO)
+
+
+def wait_until(predicate: Callable[[], bool], timeout: float = 3.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        if time.monotonic() >= deadline:
+            raise AssertionError("condition not met in time")
+        time.sleep(0.01)
+
+
+class FakeDevice:
+    """A scanner whose batches and paper state the test controls."""
+
+    def __init__(self, batches: list[list[Sheet]]):
+        self.batches = batches
+        self.paper = False
+        self.connected = True
+        self.aborted = False
+        self.during_batch: Callable[[], None] | None = None
+        self.calls: list[tuple[ScanSettings, bool, float | None]] = []
+
+    def connect(self) -> None:
+        self.connected = True
+
+    def disconnect(self) -> None:
+        self.connected = False
+
+    def paper_loaded(self) -> bool | None:
+        return self.paper
+
+    def abort_scan(self) -> None:
+        self.aborted = True
+
+    def scan(
+        self,
+        settings: ScanSettings,
+        *,
+        detect_color: bool = False,
+        page_wait: float | None = None,
+        stop: threading.Event | None = None,
+    ) -> Iterator[Sheet]:
+        self.calls.append((settings, detect_color, page_wait))
+        batch = self.batches.pop(0)
+        for n, page in enumerate(batch):
+            yield page
+            if n == 0 and self.during_batch:
+                self.during_batch()
+            if stop is not None and stop.is_set():
+                return
+
+
+@pytest.fixture
+def settings() -> ScanSettings:
+    return ScanSettings("color", 300, False)
+
+
+def test_paper_insertion_starts_a_batch(tmp_path: Path, settings: ScanSettings) -> None:
+    device = FakeDevice([[sheet()]])
+    runner = BatchRunner(device, tmp_path, settings, page_wait=0, once=True)
+    thread = threading.Thread(target=runner.run, daemon=True)
+    thread.start()
+    time.sleep(0.3)  # the runner has seen the empty feeder as its baseline
+    device.paper = True
+    thread.join(3)
+    assert not thread.is_alive()
+    assert device.batches == []
+    assert len(list(tmp_path.glob("*.pdf"))) == 1
+
+
+def test_paper_already_present_waits_for_the_button(tmp_path: Path, settings: ScanSettings) -> None:
+    device = FakeDevice([[sheet()]])
+    device.paper = True
+    runner = BatchRunner(device, tmp_path, settings, page_wait=0, once=True)
+    thread = threading.Thread(target=runner.run, daemon=True)
+    thread.start()
+    time.sleep(0.3)
+    assert device.batches, "paper that was already inserted must not start on its own"
+    runner.press()
+    thread.join(3)
+    assert not thread.is_alive()
+    assert device.batches == []
+    assert len(list(tmp_path.glob("*.pdf"))) == 1
+
+
+def test_button_press_ends_the_batch_at_the_next_page(tmp_path: Path, settings: ScanSettings) -> None:
+    device = FakeDevice([[sheet(), sheet()]])
+    runner = BatchRunner(device, tmp_path, settings, page_wait=30, once=True)
+    device.during_batch = runner.press
+    runner.press()
+    runner.run()
+    path = next(tmp_path.glob("*.pdf"))
+    assert b"/Count 1 " in path.read_bytes()  # only the page already in progress
+
+
+def test_power_off_ends_the_batch_and_saves_the_pages(tmp_path: Path, settings: ScanSettings) -> None:
+    device = FakeDevice([[sheet(), sheet()]])
+    runner = BatchRunner(device, tmp_path, settings, page_wait=30, once=True)
+    device.during_batch = runner.power_off
+    runner.press()
+    runner.run()
+    assert device.aborted
+    path = next(tmp_path.glob("*.pdf"))
+    assert b"/Count 1 " in path.read_bytes()
+
+
+def test_grayscale_and_color_pages_are_logged(tmp_path: Path, settings: ScanSettings) -> None:
+    messages: list[str] = []
+    device = FakeDevice([[sheet("L"), sheet()]])
+    runner = BatchRunner(device, tmp_path, settings, page_wait=0, once=True, log=messages.append)
+    runner.press()
+    runner.run()
+    assert any("Page 1: grayscale" in message for message in messages)
+    assert any("Page 2: color" in message for message in messages)
+
+
+def test_save_pdf_writes_atomically_and_avoids_collisions(tmp_path: Path) -> None:
+    when = dt.datetime(2026, 12, 8, 14, 31, 5)
+    first = save_pdf([sheet(), sheet()], tmp_path, when=when)
+    second = save_pdf([sheet()], tmp_path, when=when)
+    assert first.name == "scan-2026-12-08_14.31.05.pdf"
+    assert second.name == "scan-2026-12-08_14.31.05-2.pdf"
+    assert first.read_bytes().startswith(b"%PDF-1.4")
+    assert not list(tmp_path.glob(".*.tmp"))
+
+
+def test_pdf_path_uses_the_timestamp(tmp_path: Path) -> None:
+    when = dt.datetime(2026, 1, 2, 3, 4, 5)
+    assert pdf_path(tmp_path, when).name == "scan-2026-01-02_03.04.05.pdf"

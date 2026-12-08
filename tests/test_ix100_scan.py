@@ -5,6 +5,7 @@ from __future__ import annotations
 import socket
 import struct
 import threading
+import time
 from collections.abc import Iterator
 
 import pytest
@@ -186,3 +187,29 @@ def test_empty_feeder_raises_no_paper(make_mock: type[MockIx100]) -> None:
     mock = make_mock(sheets=0)
     with ScsiChannel("127.0.0.1", MAC, port=mock.port) as ch, pytest.raises(NoPaper):
         list(Scanner(ch).scan(300, "auto"))
+
+
+def test_stop_ends_the_next_sheet_wait(make_mock: type[MockIx100], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scanner, "NEXT_PAGE_POLL", 0.01)
+    mock = make_mock(sheets=2, next_sheet_delay=1000)  # the second sheet never appears
+    stop = threading.Event()
+    timer = threading.Timer(0.2, stop.set)
+    timer.start()
+    started = time.monotonic()
+    try:
+        with ScsiChannel("127.0.0.1", MAC, port=mock.port) as ch:
+            sheets = list(Scanner(ch).scan(300, "auto", page_wait=30, stop=stop))
+    finally:
+        timer.cancel()
+    assert len(sheets) == 1  # the page already in progress is kept
+    assert time.monotonic() - started < 2.0
+    assert mock.empty_gap_polls > 0
+
+
+def test_page_wait_overrides_the_default(make_mock: type[MockIx100]) -> None:
+    mock = make_mock(sheets=1)
+    started = time.monotonic()
+    with ScsiChannel("127.0.0.1", MAC, port=mock.port) as ch:
+        sheets = list(Scanner(ch).scan(300, "auto", page_wait=0.05))
+    assert len(sheets) == 1
+    assert time.monotonic() - started < 2.0

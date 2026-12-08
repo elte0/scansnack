@@ -64,6 +64,12 @@ upright, without host rotation). The iX100 is simplex, but several sheets
 can be fed one after another in one scan: insert the next sheet within about ten seconds of the previous
 page. Details are in the [iX100 protocol](protocol-ix100.md).
 
+For unattended batches, `scansnap ix100 watch --out <folder>` keeps the scanner reserved and writes one
+PDF per batch. Inserting a sheet starts the batch, further sheets extend it, and the single Scan button,
+a pause (`--page-wait`, 20 seconds by default) or closing the scanner ends it and saves the pages. Pages
+without colour content are converted to grayscale; `--mode color` and `--mode gray` override the automatic
+choice. The command is also the engine behind the Home Assistant app.
+
 On macOS, allow ScanSnack (or the terminal running `scansnap`) access to the local network under
 *System Settings → Privacy & Security → Local Network*. Without it the scanner cannot be reached, even
 though `ping` works.

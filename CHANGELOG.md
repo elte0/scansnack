@@ -11,6 +11,9 @@ New entries go under *Unreleased*. When a release is made, the *Create Release* 
 
 ### Added
 
+- iX100: `scansnap ix100 watch` saves each manually fed batch as one PDF. Inserting a sheet starts the
+  batch, further sheets keep it going, and the Scan button, a pause (20 seconds by default) or closing
+  the scanner ends it and saves the pages. Pages without colour content are stored as grayscale.
 - iX100 support on the command line (`scansnap ix100`): discovery, device info, scans and scanning on the
   scanner's Scan button. The app recognizes the iX100 on its own. Scans at 300 dpi with automatic page
   size are supported (grayscale is converted on the computer); several sheets can be fed one after

@@ -9,6 +9,7 @@ but the parameter blocks and image framing differ; iX100 is simplex and returns 
 from __future__ import annotations
 
 import struct
+import threading
 import time
 from collections.abc import Iterator
 
@@ -137,25 +138,41 @@ class Scanner:
             # UNVERIFIED: multi-chunk continuation never observed on iX100.
         raise ScsiError("image has more than 256 chunks")
 
-    def _next_page(self) -> bool:
+    def _next_page(self, timeout: float | None = None, stop: threading.Event | None = None) -> bool:
         """Whether another sheet is inserted within the manual-feed window.
 
         The live iX100 reports the feeder bit (C2 byte 3) and keeps byte 18 at ``0x64`` both with
         an empty feeder and after a sheet is inserted. The capture showed ``0x54`` -> ``0x53``
         after about 9 s, but that transition was not reproducible live, so the batch ends when no
-        sheet arrives within :data:`NEXT_PAGE_TIMEOUT` (10 s, mirroring ScanSnap Home in the capture).
+        sheet arrives within ``timeout`` (default 10 s, mirroring ScanSnap Home in the capture).
+        ``stop`` ends the wait immediately at a page boundary (Scan button or power off).
         # UNVERIFIED: whether ScanSnap Home waits longer in other modes; the meaning of byte 18.
         """
-        deadline = time.monotonic() + NEXT_PAGE_TIMEOUT
+        deadline = time.monotonic() + (NEXT_PAGE_TIMEOUT if timeout is None else timeout)
         while True:
+            if stop is not None and stop.is_set():
+                return False
             status = self.ch.hardware_status()
             if not status[3] & FEEDER_EMPTY:
                 return True
-            if time.monotonic() >= deadline:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 return False
-            time.sleep(NEXT_PAGE_POLL)
+            wait = min(NEXT_PAGE_POLL, remaining)
+            if stop is not None:
+                if stop.wait(wait):
+                    return False
+            else:
+                time.sleep(wait)
 
-    def scan(self, dpi: int = 300, page: str = "auto") -> Iterator[Sheet]:
+    def scan(
+        self,
+        dpi: int = 300,
+        page: str = "auto",
+        *,
+        page_wait: float | None = None,
+        stop: threading.Event | None = None,
+    ) -> Iterator[Sheet]:
         """Scan sheets until the manual feeder stays empty (simplex). Raises NoPaper before page 1."""
         ch = self.ch
         check_dpi(dpi)
@@ -188,7 +205,7 @@ class Scanner:
             ch.hardware_status()
             sheets += 1
             yield Sheet(front, None, info)
-            if not self._next_page():
+            if not self._next_page(page_wait, stop):
                 return
 
 
