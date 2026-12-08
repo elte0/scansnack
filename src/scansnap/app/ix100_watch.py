@@ -2,10 +2,10 @@
 
 The iX100 has a single button, so the button toggles a batch: a press while idle starts a scan, a
 press while scanning ends the batch at the next page boundary. Paper has no second copy of the
-button: inserting a sheet while idle starts a batch immediately, and a sheet that was already in
-the feeder when the app started waits for the button. A batch always ends when no further sheet
-arrives within ``page_wait`` seconds, when the Scan button is pressed, or when the scanner is
-switched off (lid closed).
+button: inserting a sheet while idle starts a batch immediately, and a sheet that is already in
+the feeder when the app (re)connects starts by itself, so the app can run headless. A batch always
+ends when no further sheet arrives within ``page_wait`` seconds, when the Scan button is pressed,
+or when the scanner is switched off (lid closed).
 """
 
 from __future__ import annotations
@@ -156,13 +156,19 @@ class BatchRunner:
             self.log(f"Scanner not reachable: {e} (retrying)")
             return False
 
-    def _wait_for_start(self) -> bool:
-        """True when a batch should start; False when quitting or when the connection was lost."""
+    def _wait_for_start(self, autostart: bool) -> bool:
+        """True when a batch should start; False when quitting or when the connection was lost.
+
+        ``autostart`` starts a batch on paper that is already loaded right after a new connection
+        was made, so the app can run headless (switch the scanner on with a sheet in the feeder).
+        Paper that is still loaded when a batch ends does not start again on its own; that waits
+        for the button or a new sheet, so the last page is not fed twice.
+        """
         self._wake.clear()
         paper = self.device.paper_loaded()
         deadline = time.monotonic() + INITIAL_PAPER_WAIT
-        # Establish the baseline first, so that paper already inserted at startup is not an "edge"
-        # and waits for the button as agreed.
+        # Establish the baseline first, so that a sheet from a previous batch is not an "edge" and
+        # waits for the button.
         while paper is None and not self._quit.is_set() and self.device.connected:
             if self._started.is_set():
                 self._started.clear()
@@ -171,6 +177,9 @@ class BatchRunner:
                 break
             self._pause(IDLE_POLL)
             paper = self.device.paper_loaded()
+        if paper and autostart and not self._quit.is_set():
+            self.log("Paper loaded: starting a batch.")
+            return True
         if paper is None:
             self.log("Ready: insert paper or press Scan.")
         else:
@@ -235,13 +244,17 @@ class BatchRunner:
             self.log("No pages were saved.")
 
     def run(self) -> None:
+        fresh = True  # the first sheet after a (re)connect starts on its own
         try:
             while not self._quit.is_set():
-                if not self.device.connected and not self._connect():
-                    self._pause(RECONNECT_WAIT)
+                if not self.device.connected:
+                    fresh = True
+                    if not self._connect():
+                        self._pause(RECONNECT_WAIT)
+                        continue
+                if not self._wait_for_start(fresh):
                     continue
-                if not self._wait_for_start():
-                    continue
+                fresh = False
                 self._scan_batch()
                 if self.once:
                     break

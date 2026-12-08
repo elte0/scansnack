@@ -92,19 +92,34 @@ def test_paper_insertion_starts_a_batch(tmp_path: Path, settings: ScanSettings) 
     assert len(list(tmp_path.glob("*.pdf"))) == 1
 
 
-def test_paper_already_present_waits_for_the_button(tmp_path: Path, settings: ScanSettings) -> None:
+def test_paper_already_present_starts_a_batch_after_connecting(tmp_path: Path, settings: ScanSettings) -> None:
     device = FakeDevice([[sheet()]])
     device.paper = True
-    runner = BatchRunner(device, tmp_path, settings, page_wait=0, once=True)
+    messages: list[str] = []
+    runner = BatchRunner(device, tmp_path, settings, page_wait=0, once=True, log=messages.append)
+    runner.run()  # no button press needed
+    assert device.batches == []
+    assert "Paper loaded: starting a batch." in messages
+    assert len(list(tmp_path.glob("*.pdf"))) == 1
+
+
+def test_paper_still_loaded_after_a_batch_waits_for_the_button(tmp_path: Path, settings: ScanSettings) -> None:
+    device = FakeDevice([[sheet()], [sheet()]])
+    device.paper = True  # stays loaded after the first batch, as after a button stop
+    messages: list[str] = []
+    runner = BatchRunner(device, tmp_path, settings, page_wait=0, log=messages.append)
     thread = threading.Thread(target=runner.run, daemon=True)
     thread.start()
+    wait_until(lambda: any(message.startswith("Ready:") for message in messages))
+    assert len(device.calls) == 1  # the second sheet did not start a batch on its own
     time.sleep(0.3)
-    assert device.batches, "paper that was already inserted must not start on its own"
+    assert len(device.calls) == 1
     runner.press()
+    wait_until(lambda: len(device.calls) == 2)
+    runner.quit()
     thread.join(3)
     assert not thread.is_alive()
-    assert device.batches == []
-    assert len(list(tmp_path.glob("*.pdf"))) == 1
+    assert len(list(tmp_path.glob("*.pdf"))) == 2
 
 
 def test_button_press_ends_the_batch_at_the_next_page(tmp_path: Path, settings: ScanSettings) -> None:

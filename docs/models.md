@@ -67,7 +67,8 @@ page. Details are in the [iX100 protocol](protocol-ix100.md).
 For unattended batches, `scansnap ix100 watch --out <folder>` keeps the scanner reserved and writes one
 PDF per batch. Inserting a sheet starts the batch, further sheets extend it, and the single Scan button
 (reported in the C2 status while a scan is running), a pause (`--page-wait`, 20 seconds by default) or
-closing the scanner ends it and saves the pages. Pages
+closing the scanner ends it and saves the pages. A sheet that is already loaded when the command connects
+to the scanner starts the batch by itself, so it also works headless. Pages
 without colour content are converted to grayscale; `--mode color` and `--mode gray` override the automatic
 choice. If the identity file does not exist yet, `--host-id` and `--host-mac` (with optional `--host-port`)
 write it from the values of the paired computer. The command is also the engine behind the Home Assistant
