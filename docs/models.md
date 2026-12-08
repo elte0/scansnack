@@ -50,7 +50,7 @@ Grayscale is scanned in color and converted on the computer. Details are in the
 
 The iX100 uses the same `VENS` dialect and the same scan command family as the iX500, but reserves the
 scanner through the control channel and is simplex. The app and the command line (`scansnap ix100`)
-recognize it on its own. Before ScanSnack can connect:
+recognize it on its own; the AirScan bridge is `scansnap ix100 serve`. Before ScanSnack can connect:
 
 1. Add the scanner's Wi-Fi network and this computer once with ScanSnap Home; the client then reuses the
    registered host entry. UNVERIFIED: whether a factory-reset iX100 accepts a new host without ScanSnap
@@ -58,9 +58,10 @@ recognize it on its own. Before ScanSnack can connect:
 2. Keep the same network interface: the host key is derived from its MAC address.
 
 Only scans at 300 dpi with automatic page size are verified so far; colour and grayscale (converted on the
-computer) are supported. The iX100 is simplex, but several sheets can be fed one after another in one
-scan: insert the next sheet within about ten seconds of the previous page. Details are in the
-[iX100 protocol](protocol-ix100.md).
+computer) are supported. The app therefore greys out the 150 dpi and photo presets and the double-sided
+switch, and the AirScan bridge advertises only 300 dpi simplex. The iX100 is simplex, but several sheets
+can be fed one after another in one scan: insert the next sheet within about ten seconds of the previous
+page. Details are in the [iX100 protocol](protocol-ix100.md).
 
 On macOS, allow ScanSnack (or the terminal running `scansnap`) access to the local network under
 *System Settings → Privacy & Security → Local Network*. Without it the scanner cannot be reached, even

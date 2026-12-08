@@ -11,7 +11,7 @@ from pathlib import Path
 from PIL import Image
 
 from ...core.images import process
-from ...core.model import ScanSettings, Sheet
+from ...core.model import ScannerCapabilities, ScanSettings, Sheet
 from ...core.report import DeviceDiagnostics
 from . import wire
 from .control import Control, ControlError, HostIdentity
@@ -101,6 +101,11 @@ class Device:
     @property
     def connected(self) -> bool:
         return self._registered
+
+    @property
+    def capabilities(self) -> ScannerCapabilities:
+        """Only 300 dpi/automatic page size is verified; the iX100 scans one side and feeds manually."""
+        return ScannerCapabilities(dpis=(300,), duplex=False, manual_feed=True)
 
     def paper_loaded(self) -> bool | None:
         return self._paper

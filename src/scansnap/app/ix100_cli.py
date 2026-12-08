@@ -12,7 +12,7 @@ from pathlib import Path
 from ..adapters.ix100 import wire
 from ..adapters.ix100.control import ControlError
 from ..adapters.ix100.device import Device
-from ..adapters.ix100.discovery import discover
+from ..adapters.ix100.discovery import discover, local_ip_for
 from ..adapters.ix100.identity import DEFAULT_PATH, local_mac
 from ..core.errors import NoPaper
 from ..core.model import ScanSettings, Sheet
@@ -42,6 +42,37 @@ def _scan_dir(base: Path) -> Path:
     return base / dt.datetime.now().strftime("%Y-%m-%d_%H.%M.%S")
 
 
+def _serve(args: argparse.Namespace, ip: str) -> None:
+    """eSCL/AirScan bridge for the iX100; the capabilities come from the iX100 adapter."""
+    import contextlib
+    import uuid
+
+    from ..adapters.escl.bonjour import Advertisement
+    from ..adapters.escl.server import EsclService, make_server
+
+    info = next(iter(discover(local_mac(ip), target=ip, timeout=2.0)), None)
+    model = info.model if info else "ScanSnap iX100"
+    serial = info.serial if info else ""
+    name = args.name or model
+    # Stable across restarts so that macOS recognizes the scanner again.
+    escl_uuid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"scansnap-bridge:ix100:{serial or ip}"))
+    my_ip = local_ip_for(ip)
+    device = Device(ip, args.identity, rotate=True, crop=not args.no_crop)
+    service = EsclService(device, make_and_model=model, serial=serial, uuid=escl_uuid, caps=device.capabilities)
+    server = make_server(service, port=args.port)
+    print(f"eSCL: http://{my_ip}:{args.port}/eSCL/ScannerCapabilities ({name}, Scanner {ip})", file=sys.stderr)
+    with contextlib.ExitStack() as stack:
+        if not args.no_bonjour:
+            stack.enter_context(Advertisement(name, my_ip, args.port, escl_uuid))
+            print(f"Bonjour: {name} (_uscan._tcp)", file=sys.stderr)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.server_close()
+
+
 def main(argv: list[str]) -> None:
     p = argparse.ArgumentParser(prog="scansnap ix100")
     p.add_argument("--ip", help="IP of the scanner (otherwise discovery)")
@@ -52,6 +83,11 @@ def main(argv: list[str]) -> None:
     sub.add_parser("info", help="model, firmware, identity and paper state")
     sc = sub.add_parser("scan", help="scan the sheet in the manual feeder")
     ls = sub.add_parser("listen", help="scan on every press of the scanner's Scan button")
+    sv = sub.add_parser("serve", help="eSCL/AirScan server with Bonjour advertisement")
+    sv.add_argument("--port", type=int, default=8090)
+    sv.add_argument("--name", help="name in the scan dialog (default: model reported by the scanner)")
+    sv.add_argument("--no-bonjour", action="store_true")
+    sv.add_argument("--no-crop", action="store_true", help="whole scan area instead of cropping to the paper")
     for q in (sc, ls):
         q.add_argument("--mode", choices=["gray", "color"], default="color")
         q.add_argument(
@@ -75,6 +111,8 @@ def main(argv: list[str]) -> None:
         return
 
     ip = _resolve_ip(args)
+    if args.cmd == "serve":
+        return _serve(args, ip)
     device = Device(ip, args.identity, rotate=True, crop=not args.no_crop)
     if args.cmd == "info":
         try:

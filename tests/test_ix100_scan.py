@@ -11,6 +11,7 @@ import pytest
 
 from helpers import jpeg
 from scansnap.adapters.ix100 import scanner, wire
+from scansnap.adapters.ix100.device import Device
 from scansnap.adapters.ix100.scanner import Scanner, mode_block, window_block
 from scansnap.adapters.ix100.scsi import ScsiChannel
 from scansnap.core.errors import NoPaper
@@ -117,6 +118,11 @@ def make_mock() -> Iterator[type[MockIx100]]:
     yield Tracked
     for m in mocks:
         m.srv.close()
+
+
+def test_capabilities_match_the_verified_settings() -> None:
+    caps = Device("127.0.0.1").capabilities
+    assert caps.dpis == (300,) and caps.duplex is False and caps.manual_feed is True
 
 
 def test_one_sheet_follows_the_captured_sequence(make_mock: type[MockIx100]) -> None:

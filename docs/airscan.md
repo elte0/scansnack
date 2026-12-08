@@ -1,10 +1,11 @@
 # AirScan bridge
 
-> **Summary.** The AirScan bridge makes the ScanSnap iX1500 show up as a network scanner on your Mac,
-> so you can scan straight from *Image Capture* (German: *Digitale Bilder*), *Preview* and other apps
+> **Summary.** The AirScan bridge makes a ScanSnap iX1500 or iX100 show up as a network scanner on your
+> Mac, so you can scan straight from *Image Capture* (German: *Digitale Bilder*), *Preview* and other apps
 > that use the macOS scan dialog. It needs no driver and no ScanSnap Home: a small server on your Mac
-> speaks the standard eSCL/AirScan protocol to macOS and the iX1500's own Wi-Fi protocol to the scanner.
-> It is started from the command line with `scansnap serve` and is not part of the ScanSnack app.
+> speaks the standard eSCL/AirScan protocol to macOS and the scanner's own Wi-Fi protocol. It is started
+> from the command line (`scansnap serve` for the iX1500, `scansnap ix100 serve` for the iX100) and is
+> not part of the ScanSnack app.
 
 ## Contents
 
@@ -19,8 +20,8 @@
 ## How it works
 
 macOS finds network scanners that speak eSCL (also called AirScan) on its own, via Bonjour, and needs no
-driver for them. The iX1500 does not speak eSCL over Wi-Fi, only a proprietary protocol (see the
-[protocol write-up](protocol.md)). The bridge sits in between:
+driver for them. The supported ScanSnap models do not speak eSCL over Wi-Fi, only a proprietary protocol
+(see the [protocol write-up](protocol.md)). The bridge sits in between:
 
 1. It announces itself on the local network as an eSCL scanner (Bonjour service `_uscan._tcp`).
 2. When you click *Scan* in the macOS scan dialog, macOS sends the job to the bridge.
@@ -39,12 +40,17 @@ downloads do not contain it. You need [uv](https://docs.astral.sh/uv/) and a cop
 git clone https://github.com/elte0/scansnack.git
 cd scansnack
 uv sync
-uv run scansnap --ip <scanner-ip> serve
+uv run scansnap --ip <scanner-ip> serve          # iX1500
+uv run scansnap ix100 --ip <scanner-ip> serve    # iX100
 ```
 
 Use the scanner's IP address (your router's list of devices shows it).
 Broadcast discovery is unreliable, so `--ip` is recommended. Before the first start, quit ScanSnap Home
 if it is running.
+
+The iX100 bridge offers only the verified mode: 300 dpi, one side, manual paper feed. Put in one sheet,
+click *Scan*, and insert the next sheet within about ten seconds if the job should contain more pages.
+The iX1500 offers 150, 300 and 600 dpi and double-sided scanning.
 
 When the bridge is ready it prints two lines like these and keeps running:
 
@@ -76,10 +82,10 @@ is through.
 
 | Setting in the scan dialog | What the bridge does |
 |---|---|
-| Source | Document feeder only (the iX1500 has no flatbed) |
-| Duplex | Supported: both sides of every sheet |
+| Source | Document feeder only (no model has a flatbed). The iX100 feeds one sheet at a time by hand |
+| Duplex | iX1500: both sides of every sheet. iX100: one side |
 | Kind | *Color* scans in color; *Black & White* scans in grayscale (the JPEG still has three color channels, see [open questions](protocol-ix1500.md#open-questions)) |
-| Resolution | 150, 300 or 600 dpi; other values are rounded to the nearest of these |
+| Resolution | iX1500: 150, 300 or 600 dpi. iX100: only 300 dpi. Other values are rounded to the nearest offered value |
 | Format | JPEG (one image per page) or PDF (all pages in one file); other formats are created by the macOS app from the JPEGs |
 | Size / scan area | Ignored: every page is cropped to the paper. With `--no-crop` you get the whole scan area instead |
 
@@ -87,16 +93,17 @@ is through.
 
 ```text
 scansnap [--ip IP] [--identity FILE] [--debug] serve [--port PORT] [--name NAME] [--profile-id ID] [--no-bonjour] [--no-crop]
+scansnap ix100 [--ip IP] [--identity FILE] [--debug] serve [--port PORT] [--name NAME] [--no-bonjour] [--no-crop]
 ```
 
 | Option | Meaning |
 |---|---|
 | `--ip IP` | IP address of the scanner (otherwise the bridge searches the network) |
-| `--identity FILE` | identity of this computer (default `~/.config/scansnap-bridge/identity.json`, shared with the other `scansnap` commands) |
+| `--identity FILE` | identity of this computer (default `~/.config/scansnap-bridge/identity.json` for the iX1500, `ix100.json` for the iX100) |
 | `--debug` | print every frame of the scanner protocol as hex |
 | `--port PORT` | HTTP port of the bridge (default `8090`) |
 | `--name NAME` | name shown in the scan dialog (default: the model name reported by the scanner) |
-| `--profile-id ID` | use this scanner profile instead of the bridge's own one |
+| `--profile-id ID` | iX1500 only: use this scanner profile instead of the bridge's own one |
 | `--no-bonjour` | do not announce the scanner; clients must be given the URL by hand |
 | `--no-crop` | deliver the whole scan area instead of cropping to the paper |
 
@@ -107,11 +114,15 @@ scansnap [--ip IP] [--identity FILE] [--debug] serve [--port PORT] [--name NAME]
 - **One scan at a time.** A second job while the scanner is busy is refused.
 - **No app extras:** removing blank pages and removing the background are only available in the
   ScanSnack app.
+- **iX100:** 300 dpi and one side only; the paper has to be fed by hand, and a multi-page job ends when
+  no next sheet is inserted for about ten seconds.
 - **The *Scan* button on the touch panel does nothing** for the bridge; start scans from the Mac.
 - **Grayscale only, no 1-bit black and white**, and grayscale images are stored as three-channel JPEGs.
-- **Tested on macOS** with Image Capture and the scan dialog (color and black and white, one- and
-  two-sided, JPEG and PDF). Other eSCL clients, other computers on the network using the bridge of one
-  Mac, and running the bridge and the ScanSnack app at the same time have not been tested.
+- **Tested on macOS** with Image Capture and the scan dialog: iX1500 color and black and white, one- and
+  two-sided, JPEG and PDF. The iX100 bridge was tested end to end against the scanner (capabilities, a
+  color 300 dpi simplex job, JPEG delivery) but not yet through Image Capture itself. Other eSCL clients,
+  other computers on the network using the bridge of one Mac, and running the bridge and the ScanSnack
+  app at the same time have not been tested.
 
 ## Troubleshooting
 

@@ -13,7 +13,7 @@ from helpers import pixel
 from scansnap.adapters.escl.server import EsclService, make_server, parse_scan_settings
 from scansnap.core.errors import NoPaper
 from scansnap.core.images import rotate_180
-from scansnap.core.model import ScanSettings, Sheet
+from scansnap.core.model import ScannerCapabilities, ScanSettings, Sheet
 from scansnap.core.pdf import jpeg_info, jpegs_to_pdf
 
 NS = {"scan": "http://schemas.hp.com/imaging/escl/2011/05/03", "pwg": "http://www.pwg.org/schemas/2010/12/sm"}
@@ -60,15 +60,15 @@ class FakeScanner:
             yield Sheet(front, back if settings.duplex else None, None)
 
 
-Serve = Callable[[FakeScanner], tuple[EsclService, int]]
+Serve = Callable[..., tuple[EsclService, int]]
 
 
 @pytest.fixture
 def serve() -> Iterator[Serve]:
     servers: list[ThreadingHTTPServer] = []
 
-    def start(scanner: FakeScanner) -> tuple[EsclService, int]:
-        service = EsclService(scanner, serial="SN1", uuid="11111111-2222-3333-4444-555555555555")
+    def start(scanner: FakeScanner, caps: ScannerCapabilities | None = None) -> tuple[EsclService, int]:
+        service = EsclService(scanner, serial="SN1", uuid="11111111-2222-3333-4444-555555555555", caps=caps)
         server = make_server(service, "127.0.0.1", 0)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         servers.append(server)
@@ -118,6 +118,29 @@ def test_capabilities_and_status(serve: Serve) -> None:
     assert {e.text for e in caps.iter(f"{{{NS['scan']}}}XResolution")} == {"150", "300", "600"}
     r, data = request(port, "GET", "/eSCL/ScannerStatus")
     assert text(ET.fromstring(data), "pwg:State") == "Idle"
+
+
+def test_simplex_300_only_model_is_advertised_and_jobs_are_clamped(serve: Serve) -> None:
+    a = jpeg(color="red")
+    scanner = FakeScanner([(a, jpeg(color="blue"))])
+    ix100 = ScannerCapabilities(dpis=(300,), duplex=False, manual_feed=True)
+    _, port = serve(scanner, ix100)
+
+    r, data = request(port, "GET", "/eSCL/ScannerCapabilities")
+    root = ET.fromstring(data)
+    assert root.find("scan:Adf/scan:AdfDuplexInputCaps", NS) is None
+    simplex = root.find("scan:Adf/scan:AdfSimplexInputCaps", NS)
+    assert simplex is not None
+    assert {e.text for e in simplex.iter(f"{{{NS['scan']}}}XResolution")} == {"300"}
+    assert text(root, "scan:Adf/scan:AdfSimplexInputCaps/scan:MaxOpticalXResolution") == "300"
+    assert text(root, "scan:Adf/scan:FeederCapacity") == "1"
+
+    r, _ = request(port, "POST", "/eSCL/ScanJobs", settings_xml(dpi=600, duplex=True))
+    assert r.status == 201
+    assert scanner.calls[0].dpi == 300 and scanner.calls[0].duplex is False
+    path = next_document_path(r, port)
+    r, data = request(port, "GET", path)
+    assert r.status == 200 and data == a
 
 
 def test_duplex_jpeg_job_delivers_front_back_then_404(serve: Serve) -> None:

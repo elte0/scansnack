@@ -22,7 +22,8 @@ provides the commands `scansnap` and `scansnap-app`.
 - **Protocol client** for discovery, pairing, profiles and duplex scanning over Wi-Fi.
 - **AirScan bridge**: `scansnap serve` makes the scanner show up as a network scanner in the macOS scan
   dialog, so you can scan from Image Capture (*Digitale Bilder*), Preview and other apps without a
-  driver. Feeder, duplex, color or grayscale, 150–600 dpi, JPEG or PDF. See [AirScan bridge](docs/airscan.md)
+  driver. iX1500/iX500: feeder, duplex, color or grayscale, 150–600 dpi; iX100: 300 dpi, one side,
+  manual feed. JPEG or PDF. See [AirScan bridge](docs/airscan.md)
   ([website](https://elte0.github.io/scansnack/airscan/)).
 - **Desktop app "ScanSnack"**: scans over Wi-Fi and saves every scan as a PDF. Its features are listed
   on the [app page](site/content/app.md) ([website](https://elte0.github.io/scansnack/app/)).
