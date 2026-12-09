@@ -12,9 +12,6 @@ sheet in the feeder.
 
 from __future__ import annotations
 
-import datetime as dt
-import os
-import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -27,15 +24,12 @@ from ..adapters.ix100.scsi import ScsiError
 from ..adapters.ix100.wire import ProtocolError
 from ..core.errors import FeedError, NoPaper
 from ..core.model import ScanSettings, Sheet
-from ..core.pdf import jpeg_info, jpegs_to_pdf
+from ..core.pdf import jpeg_info
+from .batch import log, save_pdf
 
 IDLE_POLL = 0.1
 INITIAL_PAPER_WAIT = 3.0
 RECONNECT_WAIT = 5.0
-
-
-def log(message: str) -> None:
-    print(message, file=sys.stderr, flush=True)
 
 
 class WatchDevice(Protocol):
@@ -61,33 +55,6 @@ class WatchDevice(Protocol):
         stop: threading.Event | None = None,
         on_button: Callable[[], None] | None = None,
     ) -> Iterator[Sheet]: ...
-
-
-def pdf_path(out: Path, when: dt.datetime) -> Path:
-    """A free ``scan-YYYY-MM-DD_HH.MM.SS.pdf`` name in ``out`` (``-2``, ``-3`` … on collision)."""
-    stem = f"scan-{when:%Y-%m-%d_%H.%M.%S}"
-    path = out / f"{stem}.pdf"
-    n = 2
-    while path.exists():
-        path = out / f"{stem}-{n}.pdf"
-        n += 1
-    return path
-
-
-def save_pdf(sheets: list[Sheet], out: Path, *, when: dt.datetime | None = None) -> Path:
-    """Writes all pages as one PDF, atomically (temp file + rename). Returns the file name."""
-    out.mkdir(parents=True, exist_ok=True)
-    pages = [sheet.front for sheet in sheets]
-    dpis = [sheet.info.dpi_x if sheet.info else 300 for sheet in sheets]
-    data = jpegs_to_pdf(pages, dpis)
-    path = pdf_path(out, when or dt.datetime.now())
-    tmp = path.with_name(f".{path.name}.tmp")
-    try:
-        tmp.write_bytes(data)
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
-    return path
 
 
 class BatchRunner:

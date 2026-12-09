@@ -128,14 +128,22 @@ def main(argv: list[str] | None = None) -> None:
     sv.add_argument("--no-bonjour", action="store_true")
     sv.add_argument("--no-crop", action="store_true", help="whole scan area instead of cropping to the paper")
     ls = sub.add_parser("listen", help='scan on every press of "Scan" on the touch panel')
+    wt = sub.add_parser("watch", help="one PDF per Scan-button batch (experimental)")
     sc = sub.add_parser("scan")
-    for q in (sc, ls):
+    for q in (sc, ls, wt):
         q.add_argument("--mode", choices=["gray", "color"], default="gray")
         q.add_argument("--dpi", type=int, default=150)
         q.add_argument("--duplex", action="store_true")
         q.add_argument("--out", type=Path, default=Path("scans"))
         q.add_argument("--profile-id", help="profile for 0x0610 (default: own/same IP/first)")
         q.add_argument("--no-crop", action="store_true", help="whole scan area instead of cropping to the paper")
+    wt.add_argument(
+        "--poll-interval",
+        type=float,
+        default=5.0,
+        help="seconds between reconnect attempts while unreachable",
+    )
+    wt.add_argument("--once", action="store_true", help="scan one batch and exit")
     sc.add_argument("--no-pair", action="store_true", help="skip the control channel handshake")
     sc.add_argument("--pair", action="store_true", help="pairing handshake (0x11 flag 5) instead of connecting")
     sc.add_argument("--no-select", action="store_true", help="omit 0x0610 before the scan")
@@ -167,6 +175,26 @@ def main(argv: list[str] | None = None) -> None:
         return _serve(args, ip, ident)
     if args.cmd == "listen":
         return _listen(args, ip, ident)
+    if args.cmd == "watch":
+        from .ix1500_watch import BatchRunner
+
+        device = Device(
+            ip,
+            ident,
+            args.profile_id,
+            crop=not args.no_crop,
+            keep_alive=True,
+            on_button=lambda n=None: None,
+        )
+        settings = ScanSettings(args.mode, args.dpi, args.duplex)
+        runner = BatchRunner(device, args.out, settings, reconnect_wait=args.poll_interval, once=args.once)
+        device.on_button = runner.press
+        print('Ready – press "Scan" on the scanner (Ctrl+C quits).', file=sys.stderr)
+        try:
+            runner.run()
+        except KeyboardInterrupt:
+            pass
+        return
     ctl = Control(ip, ident)
     if args.cmd == "claim":
         # Writing users/profiles (0x0110) only works in the pairing state (0x11 with flag 5).

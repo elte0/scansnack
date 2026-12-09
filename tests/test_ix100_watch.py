@@ -12,8 +12,9 @@ import pytest
 
 from helpers import jpeg
 from scansnap.adapters.ix100.scanner import ScanStopped
+from scansnap.app.batch import pdf_path, save_pdf
 from scansnap.app.ix100_cli import write_identity
-from scansnap.app.ix100_watch import BatchRunner, pdf_path, save_pdf
+from scansnap.app.ix100_watch import BatchRunner
 from scansnap.core.model import ImageInfo, ScanSettings, Sheet
 
 INFO = ImageInfo(40, 60, 60, 300, 300)

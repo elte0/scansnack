@@ -6,6 +6,7 @@ import argparse
 import datetime as dt
 import queue
 import sys
+import time
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from ..adapters.ix500.scsi import ScsiChannel
 from ..adapters.scansnap_wifi import wire as shared_wire
 from ..core.errors import NoPaper
 from ..core.model import ScanSettings, Sheet
+from .ix500_watch import BatchRunner
 
 
 def _resolve_ip(args: argparse.Namespace) -> str:
@@ -46,6 +48,29 @@ def _scan_dir(base: Path) -> Path:
     return base / dt.datetime.now().strftime("%Y-%m-%d_%H.%M.%S")
 
 
+def _watch_ip(args: argparse.Namespace) -> str:
+    if args.ip:
+        return args.ip
+    offline = False
+    interval = max(1.0, float(args.poll_interval))
+    while True:
+        try:
+            found = discover(local_mac(), timeout=2.0)
+        except OSError as e:
+            if not offline:
+                print(f"Discovery failed: {e}; retrying.", file=sys.stderr, flush=True)
+                offline = True
+            found = []
+        if found:
+            scanner = found[0]
+            print(f"Found {scanner.name} ({scanner.model}) at {scanner.ip}.", file=sys.stderr, flush=True)
+            return scanner.ip
+        if not offline:
+            print("No iX500 found; retrying (Ctrl+C quits).", file=sys.stderr, flush=True)
+            offline = True
+        time.sleep(interval)
+
+
 def main(argv: list[str]) -> None:
     p = argparse.ArgumentParser(prog="scansnap ix500")
     p.add_argument("--ip", help="IP of the scanner (otherwise discovery)")
@@ -60,13 +85,21 @@ def main(argv: list[str]) -> None:
     )
     sc = sub.add_parser("scan", help="scan the sheets in the feeder")
     ls = sub.add_parser("listen", help="scan on every press of the scanner's Scan button")
-    for q in (sc, ls):
+    wt = sub.add_parser("watch", help="one PDF per Scan-button batch")
+    for q in (sc, ls, wt):
         q.add_argument("--mode", choices=["gray", "color"], default="color")
         q.add_argument("--dpi", type=int, choices=DPIS, default=300)
         q.add_argument("--page", choices=sorted(PAGE_SIZES), default="auto")
         q.add_argument("--simplex", action="store_true", help="front sides only")
         q.add_argument("--out", type=Path, default=Path("scans"))
         q.add_argument("--no-crop", action="store_true", help="whole scan area instead of cropping to the paper")
+    wt.add_argument(
+        "--poll-interval",
+        type=float,
+        default=5.0,
+        help="seconds between discovery/connection attempts while the scanner is unreachable",
+    )
+    wt.add_argument("--once", action="store_true", help="scan one batch and exit")
     args = p.parse_args(argv)
     if args.debug:
         shared_wire.DEBUG = True
@@ -76,7 +109,10 @@ def main(argv: list[str]) -> None:
             print(f"{s.ip}\t{s.model}\t{s.name}\tpaired_host={s.paired_host_id} ({s.paired_ip})")
         return
 
-    ip = _resolve_ip(args)
+    if args.cmd == "watch":
+        ip = _watch_ip(args)
+    else:
+        ip = _resolve_ip(args)
     if args.cmd == "info":
         mac = local_mac(ip)
         if args.register:
@@ -107,6 +143,15 @@ def main(argv: list[str]) -> None:
         crop=not args.no_crop,
         on_button=lambda: presses.put(None),
     )
+    if args.cmd == "watch":
+        runner = BatchRunner(device, args.out, settings, reconnect_wait=args.poll_interval, once=args.once)
+        device.on_button = runner.press
+        print("Ready: press Scan on the scanner (Ctrl+C quits).", file=sys.stderr, flush=True)
+        try:
+            runner.run()
+        except KeyboardInterrupt:
+            pass
+        return
     try:
         device.connect()
         if args.cmd == "scan":

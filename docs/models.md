@@ -46,6 +46,11 @@ line (`scansnap ix500`) recognize it on their own. Before ScanSnack can connect:
 Grayscale is scanned in color and converted on the computer. Details are in the
 [iX500 protocol](protocol-ix500.md).
 
+For unattended batches, `scansnap ix500 watch --out <folder>` keeps the scanner connected and writes one
+PDF per press of the Scan button (the whole feeder is scanned in one job). `--poll-interval` sets how
+often it retries discovery/connection while the scanner is off. This batch mode is experimental until it
+has been validated on hardware.
+
 ## iX100
 
 The iX100 uses the same `VENS` dialect and the same scan command family as the iX500, but reserves the
@@ -80,6 +85,17 @@ app.
 On macOS, allow ScanSnack (or the terminal running `scansnap`) access to the local network under
 *System Settings → Privacy & Security → Local Network*. Without it the scanner cannot be reached, even
 though `ping` works.
+
+## iX1500
+
+Developed and tested on this model. The desktop app and `scansnap` use it with its own session and
+profile handling; `scansnap serve` exposes it through eSCL/AirScan. Details are in the
+[iX1500 protocol](protocol-ix1500.md).
+
+For unattended batches, `scansnap watch --out <folder>` keeps the session open and writes one PDF per
+press of the Scan button (the whole feeder is scanned in one job). `--poll-interval` sets how often it
+reconnects while the scanner is off. This batch mode is experimental until it has been validated on
+hardware.
 
 ## Help with another model
 
