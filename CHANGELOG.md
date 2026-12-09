@@ -33,6 +33,8 @@ New entries go under *Unreleased*. When a release is made, the *Create Release* 
   it receives.
 - iX100: `scansnap ix100 watch` logs that the scanner is unreachable only once and stays quiet while it
   stays off, then logs when it is reachable again. Scanner discovery in watch mode does the same.
+- iX100: the wait between discovery/connection attempts in `scansnap ix100 watch` is configurable with
+  `--poll-interval` (default 5 seconds).
 
 ### Fixed
 
