@@ -214,6 +214,26 @@ def test_stop_ends_the_next_sheet_wait(make_mock: type[MockIx100], monkeypatch: 
     assert mock.empty_gap_polls > 0
 
 
+def test_stop_button_sense_during_next_page_wait_ends_cleanly(
+    make_mock: type[MockIx100], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(scanner, "NEXT_PAGE_POLL", 0.01)
+    mock = make_mock(sheets=2, next_sheet_delay=1000)
+
+    def handle(cdb: bytes, in_len: int) -> tuple[int, bytes]:
+        # The button was pressed after the post-page C2 reads: the scanner stops the job and
+        # reports 3/80/20 on the next status poll.
+        if cdb[0] == 0xC2 and mock.empty_gap_polls >= 2:
+            mock._sense = sense(3, 0x80, 0x20)  # pyright: ignore[reportPrivateUsage]
+            return 2, b""
+        return MockIx100._handle(mock, cdb, in_len)  # pyright: ignore[reportPrivateUsage]
+
+    mock._handle = handle  # type: ignore[method-assign]
+    with ScsiChannel("127.0.0.1", MAC, port=mock.port) as ch:
+        with pytest.raises(scanner.ScanStopped):
+            list(Scanner(ch).scan(300, "auto", page_wait=30))
+
+
 def test_scan_button_in_c2_ends_the_next_sheet_wait(
     make_mock: type[MockIx100], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -256,6 +276,52 @@ def test_press_while_the_page_is_scanned_ends_the_batch_after_that_page(
         sheets = list(Scanner(ch).scan(300, "auto", page_wait=30, on_button=lambda: presses.append(True)))
     assert len(sheets) == 1  # the page being scanned is kept
     assert presses == [True]
+
+
+def test_stop_button_sense_after_the_image_keeps_that_page(
+    make_mock: type[MockIx100], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The scanner can also answer the first C2 after the image with 3/80/20 instead of the button
+    # bit. The image is complete, so it is reported and the batch ends after it.
+    monkeypatch.setattr(scanner, "NEXT_PAGE_POLL", 0.01)
+    mock = make_mock(sheets=2, next_sheet_delay=1000)
+    reads = {"n": 0}
+
+    def handle(cdb: bytes, in_len: int) -> tuple[int, bytes]:
+        if cdb[0] == 0x28 and cdb[2] != 0x80:
+            result = MockIx100._handle(mock, cdb, in_len)  # pyright: ignore[reportPrivateUsage]
+            reads["n"] += 1
+            return result
+        if cdb[0] == 0xC2 and reads["n"] == 1:
+            mock._sense = sense(3, 0x80, 0x20)  # pyright: ignore[reportPrivateUsage]
+            return 2, b""
+        return MockIx100._handle(mock, cdb, in_len)  # pyright: ignore[reportPrivateUsage]
+
+    mock._handle = handle  # type: ignore[method-assign]
+    presses: list[bool] = []
+    with ScsiChannel("127.0.0.1", MAC, port=mock.port) as ch:
+        sheets = list(Scanner(ch).scan(300, "auto", page_wait=30, on_button=lambda: presses.append(True)))
+    assert len(sheets) == 1  # the image that was read is kept
+    assert sheets[0].front == mock.image
+    assert sheets[0].info is None  # READ INFO was skipped after the stop
+    assert presses == [True]
+
+
+def test_stop_button_sense_during_image_read_ends_cleanly(make_mock: type[MockIx100]) -> None:
+    # A press mid-scan can also stop the transport during the image read itself (sense 3/80/20).
+    mock = make_mock(sheets=1)
+    mock._sense = sense(3, 0x80, 0x20)  # pyright: ignore[reportPrivateUsage]
+
+    def read_stop(cdb: bytes, in_len: int) -> tuple[int, bytes]:
+        if cdb[0] == 0x28 and cdb[2] != 0x80:
+            mock._sense = sense(3, 0x80, 0x20)  # pyright: ignore[reportPrivateUsage]
+            return 2, b""
+        return MockIx100._handle(mock, cdb, in_len)  # pyright: ignore[reportPrivateUsage]
+
+    mock._handle = read_stop  # type: ignore[method-assign]
+    with ScsiChannel("127.0.0.1", MAC, port=mock.port) as ch:
+        with pytest.raises(scanner.ScanStopped):
+            list(Scanner(ch).scan(300, "auto"))
 
 
 def test_page_wait_overrides_the_default(make_mock: type[MockIx100]) -> None:

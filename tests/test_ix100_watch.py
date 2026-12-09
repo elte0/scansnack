@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from helpers import jpeg
+from scansnap.adapters.ix100.scanner import ScanStopped
 from scansnap.app.ix100_cli import write_identity
 from scansnap.app.ix100_watch import BatchRunner, pdf_path, save_pdf
 from scansnap.core.model import ImageInfo, ScanSettings, Sheet
@@ -168,6 +169,24 @@ def test_missing_next_sheet_ends_the_batch_and_says_why(tmp_path: Path, settings
     runner.press()
     runner.run()
     assert "No next sheet within 0 s: finishing the batch." in messages
+
+
+def test_mid_scan_stop_button_sense_saves_completed_pages(tmp_path: Path, settings: ScanSettings) -> None:
+    messages: list[str] = []
+
+    class StopDevice(FakeDevice):
+        def scan(self, *a, **kw):  # type: ignore[override]
+            yield sheet()
+            raise ScanStopped
+
+    device = StopDevice([[]])
+    runner = BatchRunner(device, tmp_path, settings, page_wait=20, once=True, log=messages.append)
+    runner.press()
+    runner.run()
+    assert any(message.startswith("Scan button: finishing the batch.") for message in messages)
+    assert not any("Scan stopped:" in message for message in messages)
+    path = next(tmp_path.glob("*.pdf"))
+    assert b"/Count 1 " in path.read_bytes()
 
 
 def test_grayscale_and_color_pages_are_logged(tmp_path: Path, settings: ScanSettings) -> None:

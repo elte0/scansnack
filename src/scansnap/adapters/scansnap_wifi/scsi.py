@@ -59,6 +59,11 @@ class Sense:
         return (self.key, self.asc, self.ascq) == (3, 0x80, 0x03)
 
     @property
+    def stop_button(self) -> bool:
+        """The physical Scan/Stop button ended the job on the scanner side (3/80/20)."""
+        return (self.key, self.asc, self.ascq) == (3, 0x80, 0x20)
+
+    @property
     def medium_error(self) -> str | None:
         """Feed/paper error (sense 3/80/xx) as plain text, otherwise None."""
         if self.key == 3 and self.asc == 0x80:

@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Protocol
 
 from ..adapters.ix100.control import ControlError
+from ..adapters.ix100.scanner import ScanStopped
 from ..adapters.ix100.scsi import ScsiError
 from ..adapters.ix100.wire import ProtocolError
 from ..core.errors import FeedError, NoPaper
@@ -224,6 +225,15 @@ class BatchRunner:
                 self.log(f"Page {len(sheets)}: {'color' if channels > 1 else 'grayscale'}")
         except NoPaper:
             self.log("No paper in the feeder.")
+        except ScanStopped:
+            # The physical Scan button stopped the transport mid-page (sense 3/80/20). It is the
+            # same stop intent as a press during the next-sheet wait, just reported by the scan
+            # session instead of the C2 poll. Pages that were already read are still saved.
+            if not self._stop.is_set():
+                self._stop.set()
+                self.log(
+                    "Scan button: finishing the batch. Remove the sheet from the feeder if the scanner stopped it."
+                )
         except (OSError, ProtocolError, ScsiError, FeedError, ControlError) as e:
             error = e
             if not self._quit.is_set():
@@ -231,7 +241,7 @@ class BatchRunner:
         finally:
             with self._lock:
                 self._batch = False
-        if not self._stop.is_set() and not self._quit.is_set():
+        if not self._stop.is_set() and not self._quit.is_set() and error is None:
             self.log(f"No next sheet within {self.page_wait:g} s: finishing the batch.")
         if sheets:
             try:

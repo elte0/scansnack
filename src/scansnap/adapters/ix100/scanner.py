@@ -46,6 +46,14 @@ D4_BLOCK_300_AUTO = bytes.fromhex(
 VERIFIED = {("auto", 300)}
 
 
+class ScanStopped(Exception):
+    """The Scan button stopped the job on the scanner side (sense 3/80/20).
+
+    Pressing the button during a page stops the transport immediately; the scanner then answers
+    the next command with this sense. It is the user's stop, not an error.
+    """
+
+
 def check_dpi(dpi: int) -> int:
     if dpi not in DPIS:
         raise ValueError(f"dpi must be one of {DPIS}")
@@ -123,12 +131,31 @@ class Scanner:
         self.ch = channel
         self._button_clear = False  # a Scan press only counts after the button was released
 
+    def _status(self) -> bytes:
+        """C2 status, turning the scanner's stop-button sense into ``ScanStopped``."""
+        try:
+            return self.ch.hardware_status()
+        except ScsiError as e:
+            if e.sense is not None and e.sense.stop_button:
+                raise ScanStopped from e
+            raise
+
+    def _checked(self, cdb: bytes, out: bytes = b"", in_len: int = 0):
+        try:
+            return self.ch.checked(cdb, out, in_len)
+        except ScsiError as e:
+            if e.sense is not None and e.sense.stop_button:
+                raise ScanStopped from e
+            raise
+
     def _read_image(self) -> bytes:
         """Read one image. iX100 returns JPEG data in a CHECK CONDITION response (EOM)."""
         parts: list[bytes] = []
         for _chunk in range(256):
             r = self.ch.command(_read_cdb(), in_len=READ_LEN)
             sense = self.ch.request_sense() if r.status == CHECK_CONDITION else None
+            if sense is not None and sense.stop_button:
+                raise ScanStopped
             if sense is not None and not sense.eom:
                 raise _sense_error("read failed", sense)
             if r.status not in (0, CHECK_CONDITION):
@@ -175,7 +202,7 @@ class Scanner:
         while True:
             if stop is not None and stop.is_set():
                 return False
-            status = self.ch.hardware_status()
+            status = self._status()
             if self._saw_button(status):
                 if on_button is not None:
                     on_button()
@@ -207,14 +234,21 @@ class Scanner:
         ch = self.ch
         check_dpi(dpi)
         # Image-stream setup matches the capture exactly.
-        ch.checked(bytes.fromhex("d50000000808"), out=b"\0" * 8, in_len=8)
-        ch.checked(bytes.fromhex("d80000000000"))
-        ch.checked(bytes.fromhex("e9000000000000200000"), out=window_block(dpi, page))
-        ch.checked(bytes.fromhex("d40000005000"), out=mode_block(dpi, page))
+        self._checked(bytes.fromhex("d50000000808"), out=b"\0" * 8, in_len=8)
+        self._checked(bytes.fromhex("d80000000000"))
+        self._checked(bytes.fromhex("e9000000000000200000"), out=window_block(dpi, page))
+        self._checked(bytes.fromhex("d40000005000"), out=mode_block(dpi, page))
         # This read consumes a press that started the batch, so a press during the page can be
         # told apart from it. UNVERIFIED: whether the bit is a latch or the live level.
-        ch.hardware_status()
-        self._button_clear = True
+        try:
+            self._button_clear = not bool(ch.hardware_status()[4] & SCAN_BUTTON)
+        except ScsiError as e:
+            if e.sense is not None and e.sense.stop_button:
+                # A stop left over from before the batch. The sense is already cleared; treat the
+                # press as consumed so that it does not end the batch after its first page.
+                self._button_clear = False
+            else:
+                raise
         ch.request_sense()
 
         sheets = 0
@@ -222,6 +256,8 @@ class Scanner:
             r = ch.command(bytes.fromhex("e00000000000"))  # E0 feed/start
             if r.status == CHECK_CONDITION:
                 sense = ch.request_sense()
+                if sense.stop_button:
+                    raise ScanStopped
                 if sense.no_paper:
                     if sheets == 0:
                         raise NoPaper("no paper in feeder")
@@ -232,12 +268,17 @@ class Scanner:
 
             front = self._read_image()
             # _read_image() consumed the REQUEST SENSE for the image CHECK CONDITION (EOM).
-            # Capture then: C2, READ INFO, C2 polls. A Scan press while this page was scanned is
-            # latched in that first C2, before the page is reported: the batch then ends after
-            # this page instead of waiting for the page timeout.
-            pressed = self._saw_button(ch.hardware_status())
-            info = parse_image_info(ch.checked(_info_cdb(), in_len=0x20).data)
-            pressed = self._saw_button(ch.hardware_status()) or pressed
+            # Capture then: C2, READ INFO, C2 polls. A Scan press while this page was scanned
+            # shows up in that first C2, or as the scanner's stop sense (3/80/20) on one of these
+            # commands. Either way the page that was just read is kept and the batch ends after it.
+            pressed = False
+            info: ImageInfo | None = None
+            try:
+                pressed = self._saw_button(self._status())
+                info = parse_image_info(self._checked(_info_cdb(), in_len=0x20).data)
+                pressed = self._saw_button(self._status()) or pressed
+            except ScanStopped:
+                pressed = True
             sheets += 1
             yield Sheet(front, None, info)
             if pressed and (stop is None or not stop.is_set()):

@@ -45,8 +45,9 @@ described in the [protocol write-ups](protocol.md).
   time. Pages scanned before a paper jam are kept.
 - **One PDF per manual-feed batch** – on an iX100, `scansnap ix100 watch` writes a single PDF for each
   batch: insert a sheet to start, keep feeding, and press *Scan*, pause or close the scanner to finish.
-  A sheet that is already loaded when the command connects starts on its own, so it works headless.
-  Pages without colour content are stored as grayscale. This command is the engine behind the
+  Pressing *Scan* during a page stops that page on the scanner; remove the sheet if it stays in the
+  feeder. A sheet that is already loaded when the command connects starts on its own, so it works
+  headless. Pages without colour content are stored as grayscale. This command is the engine behind the
   [Home Assistant app](https://github.com/giannello/scansnack-ha).
 - **Document list** – your scans stay in the list across restarts. Open a document to rotate, delete or
   reorder pages (drag and drop) and rename it; *Save Changes* rewrites the PDF.
