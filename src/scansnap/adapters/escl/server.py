@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from xml.sax.saxutils import escape
 
 from ...core.errors import FeedError, NoPaper
-from ...core.model import SCAN_HEIGHT_1200, SCAN_WIDTH_1200, ScanSettings
+from ...core.model import SCAN_HEIGHT_1200, SCAN_WIDTH_1200, ScannerCapabilities, ScanSettings
 from ...core.pdf import jpeg_info, jpegs_to_pdf
 from ...ports.scanner import ScannerPort
 
@@ -53,8 +53,12 @@ class BadRequest(Exception):
     pass
 
 
-def parse_scan_settings(body: bytes) -> ScanRequest:
-    """ScanSettings XML → settings. Namespaces are ignored (clients are inconsistent there)."""
+def parse_scan_settings(body: bytes, dpis: tuple[int, ...] = RESOLUTIONS, *, duplex: bool = True) -> ScanRequest:
+    """ScanSettings XML → settings. Namespaces are ignored (clients are inconsistent there).
+
+    ``dpis`` and ``duplex`` are the model's limits: a requested resolution is rounded to the nearest
+    supported one and duplex is dropped for a simplex scanner, instead of failing the job later.
+    """
     try:
         root = ET.fromstring(body)
     except ET.ParseError as e:
@@ -72,15 +76,15 @@ def parse_scan_settings(body: bytes) -> ScanRequest:
         wanted = int(values.get("XResolution") or 300)
     except ValueError as e:
         raise BadRequest("XResolution invalid") from e
-    dpi = min(RESOLUTIONS, key=lambda r: (abs(r - wanted), r))
-    duplex = values.get("Duplex", "false").lower() in ("true", "1")
+    dpi = min(dpis, key=lambda r: (abs(r - wanted), r))
+    both_sides = duplex and values.get("Duplex", "false").lower() in ("true", "1")
     fmt = values.get("DocumentFormatExt") or values.get("DocumentFormat") or "image/jpeg"
     if fmt not in FORMATS:
         fmt = "image/jpeg"
-    return ScanRequest(ScanSettings(mode, dpi, duplex), fmt, color_mode)
+    return ScanRequest(ScanSettings(mode, dpi, both_sides), fmt, color_mode)
 
 
-def _input_caps(tag: str) -> str:
+def _input_caps(tag: str, caps: ScannerCapabilities) -> str:
     modes = "".join(f"<scan:ColorMode>{m}</scan:ColorMode>" for m in ("RGB24", "Grayscale8"))
     formats = "".join(
         f"<pwg:DocumentFormat>{f}</pwg:DocumentFormat><scan:DocumentFormatExt>{f}</scan:DocumentFormatExt>"
@@ -89,8 +93,9 @@ def _input_caps(tag: str) -> str:
     res = "".join(
         f"<scan:DiscreteResolution><scan:XResolution>{r}</scan:XResolution>"
         f"<scan:YResolution>{r}</scan:YResolution></scan:DiscreteResolution>"
-        for r in RESOLUTIONS
+        for r in caps.dpis
     )
+    max_optical = max(caps.dpis)
     return f"""<scan:{tag}>
 <scan:MinWidth>300</scan:MinWidth><scan:MaxWidth>{MAX_WIDTH}</scan:MaxWidth>
 <scan:MinHeight>300</scan:MinHeight><scan:MaxHeight>{MAX_HEIGHT}</scan:MaxHeight>
@@ -102,13 +107,19 @@ def _input_caps(tag: str) -> str:
 <scan:ColorSpaces><scan:ColorSpace>sRGB</scan:ColorSpace></scan:ColorSpaces>
 </scan:SettingProfile></scan:SettingProfiles>
 <scan:SupportedIntents><scan:Intent>Document</scan:Intent><scan:Intent>TextAndGraphic</scan:Intent><scan:Intent>Photo</scan:Intent></scan:SupportedIntents>
-<scan:MaxOpticalXResolution>600</scan:MaxOpticalXResolution><scan:MaxOpticalYResolution>600</scan:MaxOpticalYResolution>
+<scan:MaxOpticalXResolution>{max_optical}</scan:MaxOpticalXResolution><scan:MaxOpticalYResolution>{max_optical}</scan:MaxOpticalYResolution>
 <scan:RiskyLeftMargin>0</scan:RiskyLeftMargin><scan:RiskyRightMargin>0</scan:RiskyRightMargin>
 <scan:RiskyTopMargin>0</scan:RiskyTopMargin><scan:RiskyBottomMargin>0</scan:RiskyBottomMargin>
 </scan:{tag}>"""
 
 
-def capabilities_xml(make_and_model: str, serial: str, uuid: str, admin_url: str = "") -> str:
+def capabilities_xml(
+    make_and_model: str, serial: str, uuid: str, admin_url: str = "", caps: ScannerCapabilities | None = None
+) -> str:
+    caps = caps or ScannerCapabilities()
+    duplex = _input_caps("AdfDuplexInputCaps", caps) if caps.duplex else ""
+    options = "<scan:AdfOptions><scan:AdfOption>Duplex</scan:AdfOption></scan:AdfOptions>" if caps.duplex else ""
+    capacity = 1 if caps.manual_feed else FEEDER_CAPACITY
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <scan:ScannerCapabilities {NS}>
 <pwg:Version>{ESCL_VERSION}</pwg:Version>
@@ -117,10 +128,10 @@ def capabilities_xml(make_and_model: str, serial: str, uuid: str, admin_url: str
 <scan:UUID>{uuid}</scan:UUID>
 <scan:AdminURI>{escape(admin_url)}</scan:AdminURI>
 <scan:Adf>
-{_input_caps("AdfSimplexInputCaps")}
-{_input_caps("AdfDuplexInputCaps")}
-<scan:FeederCapacity>{FEEDER_CAPACITY}</scan:FeederCapacity>
-<scan:AdfOptions><scan:AdfOption>Duplex</scan:AdfOption></scan:AdfOptions>
+{_input_caps("AdfSimplexInputCaps", caps)}
+{duplex}
+<scan:FeederCapacity>{capacity}</scan:FeederCapacity>
+{options}
 </scan:Adf>
 </scan:ScannerCapabilities>
 """
@@ -166,9 +177,11 @@ class EsclService:
         serial: str = "",
         uuid: str | None = None,
         admin_url: str = "",
+        caps: ScannerCapabilities | None = None,
     ):
         self.scanner = scanner
         self.make_and_model, self.serial, self.admin_url = make_and_model, serial, admin_url
+        self.caps = caps or ScannerCapabilities()
         self.uuid = uuid or str(uuidlib.uuid4())
         self.jobs: dict[str, Job] = {}
         self.adf_empty = False
@@ -179,7 +192,7 @@ class EsclService:
         return self._busy.locked()
 
     def capabilities(self) -> str:
-        return capabilities_xml(self.make_and_model, self.serial, self.uuid, self.admin_url)
+        return capabilities_xml(self.make_and_model, self.serial, self.uuid, self.admin_url, self.caps)
 
     def status(self) -> str:
         adf = "ScannerAdfEmpty" if self.adf_empty else "ScannerAdfLoaded"
@@ -319,7 +332,7 @@ def make_handler(service: EsclService) -> type[BaseHTTPRequestHandler]:
             if self._path() != ["eSCL", "ScanJobs"]:
                 return self._send(HTTPStatus.NOT_FOUND)
             try:
-                request = parse_scan_settings(body)
+                request = parse_scan_settings(body, service.caps.dpis, duplex=service.caps.duplex)
                 s = request.settings
                 print(
                     f"[escl] job: ColorMode={request.color_mode} → {s.mode}/{s.dpi} dpi, "

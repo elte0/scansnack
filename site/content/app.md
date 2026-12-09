@@ -1,6 +1,6 @@
 ---
 title: "ScanSnack app"
-description: "A small desktop app that scans with a ScanSnap iX1500 over Wi-Fi, without ScanSnap Home."
+description: "A small desktop app that scans with a ScanSnap iX1500, iX500 or iX100 over Wi-Fi, without ScanSnap Home."
 layout: app
 # Download buttons: the files of the latest release are found by the end of their name
 # (names from tools/build_app.py: ScanSnack-<version>-<os>-<arch>.<ext>).
@@ -22,7 +22,7 @@ platforms:
     suffix: -linux-x86_64.tar.gz
 ---
 
-ScanSnack scans with a **ScanSnap iX1500 or iX500** over Wi-Fi and saves every scan as a PDF, without
+ScanSnack scans with a **ScanSnap iX1500, iX500 or iX100** over Wi-Fi and saves every scan as a PDF, without
 ScanSnap Home, an account or a cloud service. It talks to the scanner directly, using the protocol
 described in the [protocol write-ups](protocol.md).
 
@@ -36,11 +36,17 @@ described in the [protocol write-ups](protocol.md).
 - **Double-sided**, **remove blank pages** and **remove background** (turns gray or yellowish paper into
   pure white).
 - **Cropped to the paper** – pages come out in the size of the sheet, the right way up.
-- **iX1500 and iX500**: the app recognizes the model by itself. With an iX500, the Scan button turns
+- **iX1500, iX500 and iX100**: the app recognizes the model by itself. With an iX500, the Scan button turns
   "Load paper" and dims while the feeder is empty. If the iX500 does not accept its Wi-Fi password, the app asks for it once
-  and remembers it.
+  and remembers it. The iX100 is simplex; only 300 dpi with automatic page size is verified so far, so
+  the app greys out the other presets and the double-sided switch. With the iX100, feed several sheets
+  one after another, inserting the next within about ten seconds.
 - **Saved right away** – every scan becomes its own PDF in the folder you choose, named after date and
   time. Pages scanned before a paper jam are kept.
+- **One PDF per manual-feed batch** – on an iX100, `scansnap ix100 watch` writes a single PDF for each
+  batch: insert a sheet to start, keep feeding, and press *Scan*, pause or close the scanner to finish.
+  Pages without colour content are stored as grayscale. This command is the engine behind the
+  [Home Assistant app](https://github.com/giannello/scansnack-ha).
 - **Document list** – your scans stay in the list across restarts. Open a document to rotate, delete or
   reorder pages (drag and drop) and rename it; *Save Changes* rewrites the PDF.
 - **Clear help for paper problems** – paper jam, double feed, open cover and similar errors come with a
@@ -58,7 +64,8 @@ described in the [protocol write-ups](protocol.md).
   next one, and the check can be turned off in the *Help* menu.
 - **Scan from Image Capture and Preview** – the [AirScan bridge](airscan.md) makes the scanner show up in
   the macOS scan dialog (*Image Capture*, German *Digitale Bilder*, and *Preview*), without a driver. It
-  is a separate command (`scansnap serve`) that runs from the source code, not part of the app download.
+  is a separate command (`scansnap serve`, or `scansnap ix100 serve` for the iX100) that runs from the
+  source code, not part of the app download.
 - **Open source** – MIT license, no telemetry; the only request besides the scanner is the update check
   on GitHub. The source code is on
   [GitHub](https://github.com/elte0/scansnack).
@@ -66,7 +73,8 @@ described in the [protocol write-ups](protocol.md).
 What changed in each version is listed in the [changelog](changelog.md).
 
 > ScanSnack is an early version. It is developed and tested on macOS; the Windows and Linux builds are
-> made automatically and have not been tested with a scanner yet. The iX1500 and the iX500 are supported.
+> made automatically and have not been tested with a scanner yet. The iX1500, the iX500 and the iX100 are
+> supported.
 
 ## Getting started
 

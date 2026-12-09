@@ -9,6 +9,26 @@ New entries go under *Unreleased*. When a release is made, the *Create Release* 
 
 ## [Unreleased]
 
+### Added
+
+- iX100: `scansnap ix100 watch` saves each manually fed batch as one PDF. Inserting a sheet starts the
+  batch, further sheets keep it going, and the Scan button, a pause (20 seconds by default) or closing
+  the scanner ends it and saves the pages. Pages without colour content are stored as grayscale. The
+  paired-host identity can also be passed as `--host-id`/`--host-mac`/`--host-port` and is written to
+  the identity file when that file does not exist yet.
+- iX100 support on the command line (`scansnap ix100`): discovery, device info, scans and scanning on the
+  scanner's Scan button. The app recognizes the iX100 on its own. Scans at 300 dpi with automatic page
+  size are supported (grayscale is converted on the computer); several sheets can be fed one after
+  another, inserting the next within about ten seconds. The AirScan bridge also works with the iX100
+  (`scansnap ix100 serve`) and offers only the verified 300 dpi simplex mode. The iX100 is simplex and
+  is set up once with ScanSnap Home, like the iX500.
+
+### Changed
+
+- iX100: `scansnap ix100 watch` logs what starts and ends a batch (the discovered scanner, the Scan
+  button, closing the lid or switching the scanner off, and the page-wait timeout), so the setup can be
+  checked from the log.
+
 ## [0.6.2] - 2026-11-19
 
 ### Added

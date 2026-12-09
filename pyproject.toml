@@ -83,6 +83,7 @@ forbidden_modules = ["PySide6", "PyQt6", "socket"]
 name = "Adapters independent of each other"
 type = "independence"
 modules = [
+    "scansnap.adapters.ix100",
     "scansnap.adapters.ix1500",
     "scansnap.adapters.ix500",
     "scansnap.adapters.escl",
@@ -97,6 +98,7 @@ name = "Shared ScanSnap Wi-Fi code depends on no adapter (ADR 0007)"
 type = "forbidden"
 source_modules = ["scansnap.adapters.scansnap_wifi"]
 forbidden_modules = [
+    "scansnap.adapters.ix100",
     "scansnap.adapters.ix1500",
     "scansnap.adapters.ix500",
     "scansnap.adapters.escl",
