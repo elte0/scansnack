@@ -60,6 +60,7 @@ def _watch_ip(args: argparse.Namespace) -> str:
     if args.ip:
         return args.ip
     offline = False
+    interval = max(1.0, float(args.poll_interval))
     while True:
         try:
             found = discover(local_mac(), timeout=2.0)
@@ -75,7 +76,7 @@ def _watch_ip(args: argparse.Namespace) -> str:
         if not offline:
             print("No iX100 found; retrying (Ctrl+C quits).", file=sys.stderr, flush=True)
             offline = True
-        time.sleep(5)
+        time.sleep(interval)
 
 
 def write_identity(args: argparse.Namespace) -> None:
@@ -115,6 +116,7 @@ def _watch(args: argparse.Namespace) -> None:
         settings,
         detect_color=args.mode == "auto",
         page_wait=args.page_wait,
+        reconnect_wait=args.poll_interval,
         once=args.once,
     )
     device.on_button = runner.press
@@ -179,6 +181,12 @@ def main(argv: list[str]) -> None:
     wt.add_argument("--out", type=Path, default=Path("scans"))
     wt.add_argument("--mode", choices=["auto", "color", "gray"], default="auto")
     wt.add_argument("--page-wait", type=float, default=20.0, help="seconds to wait for the next sheet")
+    wt.add_argument(
+        "--poll-interval",
+        type=float,
+        default=5.0,
+        help="seconds between discovery/connection attempts while the scanner is unreachable",
+    )
     wt.add_argument("--once", action="store_true", help="scan one batch and exit")
     wt.add_argument("--require-identity", action="store_true", help="wait for the identity file")
     wt.add_argument("--host-id", help="paired host ID (hex) to write when the identity file is missing")

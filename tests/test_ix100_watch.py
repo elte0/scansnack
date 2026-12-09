@@ -167,7 +167,6 @@ def test_connect_failure_is_logged_once_until_recovered(
 ) -> None:
     from scansnap.app import ix100_watch
 
-    monkeypatch.setattr(ix100_watch, "RECONNECT_WAIT", 0.01)
     monkeypatch.setattr(ix100_watch, "INITIAL_PAPER_WAIT", 0.01)
     messages: list[str] = []
 
@@ -184,7 +183,7 @@ def test_connect_failure_is_logged_once_until_recovered(
 
     flaky = FlakyConnect()
     flaky.connected = False  # force the runner to connect
-    runner = BatchRunner(flaky, tmp_path, settings, once=True, log=messages.append)
+    runner = BatchRunner(flaky, tmp_path, settings, reconnect_wait=0.01, once=True, log=messages.append)
     thread = threading.Thread(target=runner.run, daemon=True)
     thread.start()
     wait_until(lambda: "Scanner is reachable again." in messages)

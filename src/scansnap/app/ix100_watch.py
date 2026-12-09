@@ -101,6 +101,7 @@ class BatchRunner:
         *,
         detect_color: bool = False,
         page_wait: float = 20.0,
+        reconnect_wait: float = RECONNECT_WAIT,
         once: bool = False,
         log: Callable[[str], None] = log,
     ):
@@ -109,6 +110,7 @@ class BatchRunner:
         self.settings = settings
         self.detect_color = detect_color
         self.page_wait = page_wait
+        self.reconnect_wait = reconnect_wait
         self.once = once
         self.log = log
         self._started = threading.Event()
@@ -269,7 +271,7 @@ class BatchRunner:
                 if not self.device.connected:
                     fresh = True
                     if not self._connect():
-                        self._pause(RECONNECT_WAIT)
+                        self._pause(self.reconnect_wait)
                         continue
                 if not self._wait_for_start(fresh):
                     continue
