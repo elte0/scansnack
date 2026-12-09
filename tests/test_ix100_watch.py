@@ -171,7 +171,7 @@ def test_missing_next_sheet_ends_the_batch_and_says_why(tmp_path: Path, settings
     assert "No next sheet within 0 s: finishing the batch." in messages
 
 
-def test_mid_scan_stop_button_sense_saves_completed_pages(tmp_path: Path, settings: ScanSettings) -> None:
+def test_mid_scan_stop_button_sense_discards_the_whole_batch(tmp_path: Path, settings: ScanSettings) -> None:
     messages: list[str] = []
 
     class StopDevice(FakeDevice):
@@ -183,10 +183,10 @@ def test_mid_scan_stop_button_sense_saves_completed_pages(tmp_path: Path, settin
     runner = BatchRunner(device, tmp_path, settings, page_wait=20, once=True, log=messages.append)
     runner.press()
     runner.run()
-    assert any(message.startswith("Scan button: finishing the batch.") for message in messages)
+    assert any("batch aborted, nothing was saved" in message for message in messages)
     assert not any("Scan stopped:" in message for message in messages)
-    path = next(tmp_path.glob("*.pdf"))
-    assert b"/Count 1 " in path.read_bytes()
+    assert "Page 1: color" in messages  # it was read, but then discarded
+    assert not list(tmp_path.glob("*.pdf"))
 
 
 def test_grayscale_and_color_pages_are_logged(tmp_path: Path, settings: ScanSettings) -> None:

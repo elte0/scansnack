@@ -47,10 +47,11 @@ VERIFIED = {("auto", 300)}
 
 
 class ScanStopped(Exception):
-    """The Scan button stopped the job on the scanner side (sense 3/80/20).
+    """The Scan button stopped the page transport mid-page (sense 3/80/20).
 
-    Pressing the button during a page stops the transport immediately; the scanner then answers
-    the next command with this sense. It is the user's stop, not an error.
+    The batch is aborted: the caller saves nothing, including pages that were already read, because
+    the stopped sheet can remain in the feeder and the batch is incomplete. A press while the scanner
+    waits for the next sheet is not this: it ends the batch normally and keeps the pages.
     """
 
 
@@ -268,25 +269,16 @@ class Scanner:
 
             front = self._read_image()
             # _read_image() consumed the REQUEST SENSE for the image CHECK CONDITION (EOM).
-            # Capture then: C2, READ INFO, C2 polls. A Scan press while this page was scanned
-            # shows up in that first C2, or as the scanner's stop sense (3/80/20) on one of these
-            # commands. Either way the page that was just read is kept and the batch ends after it.
-            pressed = False
-            info: ImageInfo | None = None
-            try:
-                pressed = self._saw_button(self._status())
-                info = parse_image_info(self._checked(_info_cdb(), in_len=0x20).data)
-                pressed = self._saw_button(self._status()) or pressed
-            except ScanStopped:
-                pressed = True
+            # Capture then: C2, READ INFO, C2 polls. A Scan press while this page was scanned shows
+            # up in that first C2, or as the scanner's stop sense (3/80/20) on one of these commands.
+            # The scanner stopped the transport, so the page is not reported and the batch is
+            # aborted: the caller saves nothing, including pages read before this one.
+            pressed = self._saw_button(self._status())
+            info = parse_image_info(self._checked(_info_cdb(), in_len=0x20).data)
+            if self._saw_button(self._status()) or pressed:
+                raise ScanStopped
             sheets += 1
             yield Sheet(front, None, info)
-            if pressed and (stop is None or not stop.is_set()):
-                if on_button is not None:
-                    on_button()
-                if stop is not None:
-                    stop.set()
-                return
             if not self._next_page(page_wait, stop, on_button):
                 return
 

@@ -129,18 +129,17 @@ The **Scan button while a job is running** does not send a UDP notice. It is rep
 bit 0, which reads `0x01` while the button is pressed and clears again; three presses during the
 next-sheet wait produced three pulses in a live test. The client polls C2 during the wait and ends the
 batch on the rising edge, keeping the page that was already scanned. It also reads C2 right after the
-page image and again after READ INFO, before the page is reported, so a press during the page scan
-ends the batch after that page. UNVERIFIED: whether the bit is a live button state or a latch that
-the status read clears; only a latch would be visible to that read after the page.
+page image and again after READ INFO, before the page is reported; a press seen there belongs to the
+page that was just scanned and aborts the batch. UNVERIFIED: whether the bit is a live button state or
+a latch that the status read clears; only a latch would be visible to that read after the page.
 
 The scanner can also stop the job itself: a press during a page is answered with CHECK CONDITION and
 sense key `0x3`, asc `0x80`, ascq `0x20` on the next command (confirmed live). The transport stops
 at once, so a sheet that was being fed can remain in the feeder; remove it before starting the next
-batch, otherwise the next `E0` reports sense `3/80/01` (paper jam). The client treats `3/80/20` as the
-user's stop, not as an error: pages that were already reported are kept, and a page whose image was
-read completely before the stop is still reported. UNVERIFIED: whether the image of the stopped page
-is always complete when its read returns without an error; a stop during the read itself ends the
-batch without that page.
+batch, otherwise the next `E0` reports sense `3/80/01` (paper jam). The client treats `3/80/20` as an
+aborted batch and saves nothing, including pages that were read before the press; a press during the
+next-sheet wait is reported as the C2 bit instead and saves the pages. UNVERIFIED: whether the image of
+the stopped page is complete when its read returns without an error; the client discards it either way.
 
 The READ reply has CHECK CONDITION status and carries the page. Its payload begins with a short header,
 then the JPEG (`FF D8 FF … FF D9`); the client searches for the markers. The captured page was
@@ -217,7 +216,7 @@ bit 0 instead (see the scan sequence above).
   Only a latch would explain a press made while a page is being scanned being visible in the C2 read
   after the image; if it is a level, that press is lost and the batch ends at the next-sheet wait.
 - UNVERIFIED: whether the image of a page stopped by the button is complete when its read returned
-  successfully. The client keeps such a page because it cannot tell a short page from a full one.
+  successfully. The client discards the whole batch, so a stopped page is never saved.
 - Meaning of the image-info fields other than width, height and dpi.
 - Meaning of the HCA reserve token and tail constant, and whether the scanner enforces the `mac + 0000`
   host key form. The token is sent as the captured constant; only one scanner was tested, and it is

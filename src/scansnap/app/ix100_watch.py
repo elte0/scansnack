@@ -3,9 +3,11 @@
 The iX100 has a single button, so the button toggles a batch: a press while idle starts a scan, a
 press while scanning ends the batch at the next page boundary. Paper has no second copy of the
 button: inserting a sheet while idle starts a batch immediately, and a sheet that is already in
-the feeder when the app (re)connects starts by itself, so the app can run headless. A batch always
-ends when no further sheet arrives within ``page_wait`` seconds, when the Scan button is pressed,
-or when the scanner is switched off (lid closed).
+the feeder when the app (re)connects starts by itself, so the app can run headless. A batch ends when
+no further sheet arrives within ``page_wait`` seconds, when the Scan button is pressed while it waits
+for the next sheet, or when the scanner is switched off (lid closed). A press while a page is being
+scanned aborts the batch and nothing is saved, because the scanner stops that page and may leave the
+sheet in the feeder.
 """
 
 from __future__ import annotations
@@ -211,6 +213,7 @@ class BatchRunner:
                 self._stop.set()
         self._wake.clear()
         sheets: list[Sheet] = []
+        aborted = False
         error: Exception | None = None
         try:
             for sheet in self.device.scan(
@@ -226,14 +229,14 @@ class BatchRunner:
         except NoPaper:
             self.log("No paper in the feeder.")
         except ScanStopped:
-            # The physical Scan button stopped the transport mid-page (sense 3/80/20). It is the
-            # same stop intent as a press during the next-sheet wait, just reported by the scan
-            # session instead of the C2 poll. Pages that were already read are still saved.
-            if not self._stop.is_set():
-                self._stop.set()
-                self.log(
-                    "Scan button: finishing the batch. Remove the sheet from the feeder if the scanner stopped it."
-                )
+            # The physical Scan button stopped the page transport mid-page (sense 3/80/20). The
+            # batch is aborted: nothing is saved, not even pages that were already read, because
+            # the scanner left the stopped sheet in the feeder and the batch is incomplete.
+            aborted = True
+            self.log(
+                "Scan button: batch aborted, nothing was saved. "
+                "Remove the sheet from the feeder if the scanner stopped it."
+            )
         except (OSError, ProtocolError, ScsiError, FeedError, ControlError) as e:
             error = e
             if not self._quit.is_set():
@@ -241,9 +244,9 @@ class BatchRunner:
         finally:
             with self._lock:
                 self._batch = False
-        if not self._stop.is_set() and not self._quit.is_set() and error is None:
+        if not aborted and not self._stop.is_set() and not self._quit.is_set() and error is None:
             self.log(f"No next sheet within {self.page_wait:g} s: finishing the batch.")
-        if sheets:
+        if not aborted and sheets:
             try:
                 path = save_pdf(sheets, self.out)
             except OSError as e:

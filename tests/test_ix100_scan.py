@@ -265,7 +265,7 @@ def test_button_latch_at_start_does_not_end_the_batch_immediately(
     assert presses == []
 
 
-def test_press_while_the_page_is_scanned_ends_the_batch_after_that_page(
+def test_press_while_the_page_is_scanned_aborts_the_batch(
     make_mock: type[MockIx100], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(scanner, "NEXT_PAGE_POLL", 0.01)
@@ -273,16 +273,16 @@ def test_press_while_the_page_is_scanned_ends_the_batch_after_that_page(
     mock.press_on_read = True  # pressed before "Page 1" could be reported
     presses: list[bool] = []
     with ScsiChannel("127.0.0.1", MAC, port=mock.port) as ch:
-        sheets = list(Scanner(ch).scan(300, "auto", page_wait=30, on_button=lambda: presses.append(True)))
-    assert len(sheets) == 1  # the page being scanned is kept
-    assert presses == [True]
+        with pytest.raises(scanner.ScanStopped):
+            list(Scanner(ch).scan(300, "auto", page_wait=30, on_button=lambda: presses.append(True)))
+    assert presses == []  # the caller decides what to log; no page is reported
 
 
-def test_stop_button_sense_after_the_image_keeps_that_page(
+def test_stop_button_sense_after_the_image_aborts_the_batch(
     make_mock: type[MockIx100], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The scanner can also answer the first C2 after the image with 3/80/20 instead of the button
-    # bit. The image is complete, so it is reported and the batch ends after it.
+    # bit. The stopped page is not reported and the batch is aborted.
     monkeypatch.setattr(scanner, "NEXT_PAGE_POLL", 0.01)
     mock = make_mock(sheets=2, next_sheet_delay=1000)
     reads = {"n": 0}
@@ -298,13 +298,9 @@ def test_stop_button_sense_after_the_image_keeps_that_page(
         return MockIx100._handle(mock, cdb, in_len)  # pyright: ignore[reportPrivateUsage]
 
     mock._handle = handle  # type: ignore[method-assign]
-    presses: list[bool] = []
     with ScsiChannel("127.0.0.1", MAC, port=mock.port) as ch:
-        sheets = list(Scanner(ch).scan(300, "auto", page_wait=30, on_button=lambda: presses.append(True)))
-    assert len(sheets) == 1  # the image that was read is kept
-    assert sheets[0].front == mock.image
-    assert sheets[0].info is None  # READ INFO was skipped after the stop
-    assert presses == [True]
+        with pytest.raises(scanner.ScanStopped):
+            list(Scanner(ch).scan(300, "auto", page_wait=30))
 
 
 def test_stop_button_sense_during_image_read_ends_cleanly(make_mock: type[MockIx100]) -> None:

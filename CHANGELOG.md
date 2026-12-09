@@ -34,13 +34,12 @@ New entries go under *Unreleased*. When a release is made, the *Create Release* 
 
 ### Fixed
 
-- iX100: pressing Scan while the scanner waits for the next sheet now finishes the batch. The scanner
-  reports that press only in its C2 hardware status, not as a UDP notice, so previously the batch ended
-  only at the page-wait timeout. A press during a page scan now finishes the batch after that page,
-  instead of only being noticed once the next-sheet wait begins. If the press stops the page transport,
-  the scanner reports sense `3/80/20`; the app treats that as your stop instead of showing a medium
-  error, keeps the page when its image was already read, and reminds you to remove a sheet that the
-  scanner stopped in the feeder.
+- iX100: pressing Scan while the scanner waits for the next sheet now finishes the batch and saves its
+  pages. The scanner reports that press only in its C2 hardware status, not as a UDP notice, so
+  previously the batch ended only at the page-wait timeout. A press while a page is being scanned now
+  aborts the whole batch: the scanner stops the page transport and reports sense `3/80/20`, so no PDF is
+  written, not even for pages that were read earlier, and the log reminds you to remove a stopped sheet
+  from the feeder. Before, such a press was shown as a medium error and the pages were saved.
 
 ## [0.6.2] - 2026-11-19
 
