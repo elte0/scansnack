@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from typing import Protocol, runtime_checkable
 
-from ..core.model import FoundScanner, ScanSettings, Sheet
+from ..core.model import FoundScanner, ScannerCapabilities, ScanSettings, Sheet
 from ..core.report import DeviceDiagnostics
 
 
@@ -25,6 +25,14 @@ class Diagnosable(Protocol):
     def diagnostics(self) -> DeviceDiagnostics:
         """Only what is known already (model, firmware, session state, last step). Never blocks."""
         ...
+
+
+@runtime_checkable
+class CapableScanner(Protocol):
+    """Optional for a ``ScannerPort``: the scan settings this model actually supports."""
+
+    @property
+    def capabilities(self) -> ScannerCapabilities: ...
 
 
 @runtime_checkable

@@ -10,7 +10,7 @@ pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PIL import Image, ImageDraw
-from PySide6.QtCore import QSettings, QUrl
+from PySide6.QtCore import QSettings, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -21,7 +21,7 @@ from scansnap.adapters.qt.report import ReportDialog
 from scansnap.core.document import Entry, Preset, ScanPage, thumbnail
 from scansnap.core.errors import FeedError, PasswordRejected
 from scansnap.core.fixes import IX1500_PAIRING_CLEANUP, Fixes
-from scansnap.core.model import FoundScanner, ScanSettings, Sheet
+from scansnap.core.model import FoundScanner, ScannerCapabilities, ScanSettings, Sheet
 from scansnap.core.report import DeviceDiagnostics
 from scansnap.ports.scanner import ScannerPort
 
@@ -299,6 +299,18 @@ def test_primer(window: app_main.MainWindow, monkeypatch: pytest.MonkeyPatch, mo
     assert primer.TOKENS[mode]["button-primary-bgColor-rest"] in qapp.styleSheet()
     assert "rgba(" in qapp.styleSheet()  # alpha tokens converted
     qapp.setStyleSheet("")
+
+
+def test_capabilities_disable_unsupported_presets(window: app_main.MainWindow) -> None:
+    window.apply_capabilities(ScannerCapabilities(dpis=(300,), duplex=False, manual_feed=True))
+    assert window.presets.item(0).flags() & Qt.ItemFlag.ItemIsEnabled
+    assert not window.presets.item(2).flags() & Qt.ItemFlag.ItemIsEnabled  # 150 dpi
+    assert not window.presets.item(3).flags() & Qt.ItemFlag.ItemIsEnabled  # 600 dpi
+    assert not window.duplex.isEnabled() and not window.duplex.isChecked()
+
+    window.apply_capabilities(None)
+    assert all(window.presets.item(row).flags() & Qt.ItemFlag.ItemIsEnabled for row in range(4))
+    assert window.duplex.isEnabled()
 
 
 def test_panel_button_starts_scan_with_current_settings(window: app_main.MainWindow) -> None:

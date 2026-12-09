@@ -40,6 +40,20 @@ class Sheet:
 
 
 @dataclass(frozen=True)
+class ScannerCapabilities:
+    """What a model can scan, independent of the transport.
+
+    The defaults describe the iX1500/iX500 family (150–600 dpi, duplex, automatic feeder). Models with
+    fewer verified settings override them, so that the eSCL bridge and the apps do not offer jobs the
+    adapter would reject.
+    """
+
+    dpis: tuple[int, ...] = (150, 300, 600)
+    duplex: bool = True
+    manual_feed: bool = False
+
+
+@dataclass(frozen=True)
 class FoundScanner:
     """Result of the network search."""
 
