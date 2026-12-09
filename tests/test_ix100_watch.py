@@ -162,6 +162,40 @@ def test_power_off_ends_the_batch_and_saves_the_pages(tmp_path: Path, settings: 
     assert b"/Count 1 " in path.read_bytes()
 
 
+def test_connect_failure_is_logged_once_until_recovered(
+    tmp_path: Path, settings: ScanSettings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scansnap.app import ix100_watch
+
+    monkeypatch.setattr(ix100_watch, "RECONNECT_WAIT", 0.01)
+    monkeypatch.setattr(ix100_watch, "INITIAL_PAPER_WAIT", 0.01)
+    messages: list[str] = []
+
+    class FlakyConnect(FakeDevice):
+        def __init__(self) -> None:
+            super().__init__([])
+            self.attempts = 0
+
+        def connect(self) -> None:
+            self.attempts += 1
+            if self.attempts < 3:
+                raise OSError("no route")
+            self.connected = True
+
+    flaky = FlakyConnect()
+    flaky.connected = False  # force the runner to connect
+    runner = BatchRunner(flaky, tmp_path, settings, once=True, log=messages.append)
+    thread = threading.Thread(target=runner.run, daemon=True)
+    thread.start()
+    wait_until(lambda: "Scanner is reachable again." in messages)
+    runner.quit()
+    thread.join(3)
+    assert not thread.is_alive()
+    retry = [m for m in messages if m.startswith("Scanner not reachable:")]
+    assert len(retry) == 1
+    assert messages.count("Scanner is reachable again.") == 1
+
+
 def test_missing_next_sheet_ends_the_batch_and_says_why(tmp_path: Path, settings: ScanSettings) -> None:
     messages: list[str] = []
     device = FakeDevice([[sheet()]])

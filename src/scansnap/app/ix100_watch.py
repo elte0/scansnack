@@ -117,6 +117,7 @@ class BatchRunner:
         self._wake = threading.Event()
         self._lock = threading.Lock()
         self._batch = False
+        self._offline_logged = False
 
     # Callbacks wired to the device (run on its notification threads).
     def press(self) -> None:
@@ -154,9 +155,14 @@ class BatchRunner:
     def _connect(self) -> bool:
         try:
             self.device.connect()
+            if self._offline_logged:
+                self.log("Scanner is reachable again.")
+                self._offline_logged = False
             return True
         except (OSError, ProtocolError, ControlError) as e:
-            self.log(f"Scanner not reachable: {e} (retrying)")
+            if not self._offline_logged:
+                self.log(f"Scanner not reachable: {e} (retrying)")
+                self._offline_logged = True
             return False
 
     def _wait_for_start(self, autostart: bool) -> bool:

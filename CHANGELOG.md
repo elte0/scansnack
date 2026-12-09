@@ -31,6 +31,8 @@ New entries go under *Unreleased*. When a release is made, the *Create Release* 
   button, closing the lid or switching the scanner off, and the page-wait timeout), so the setup can be
   checked from the log. It also reports the UDP notification ports it listens on and every scanner notice
   it receives.
+- iX100: `scansnap ix100 watch` logs that the scanner is unreachable only once and stays quiet while it
+  stays off, then logs when it is reachable again. Scanner discovery in watch mode does the same.
 
 ### Fixed
 

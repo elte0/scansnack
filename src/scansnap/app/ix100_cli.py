@@ -59,17 +59,22 @@ def _wait_for_identity(path: Path) -> None:
 def _watch_ip(args: argparse.Namespace) -> str:
     if args.ip:
         return args.ip
+    offline = False
     while True:
         try:
             found = discover(local_mac(), timeout=2.0)
         except OSError as e:
-            print(f"Discovery failed: {e}; retrying.", file=sys.stderr, flush=True)
+            if not offline:
+                print(f"Discovery failed: {e}; retrying.", file=sys.stderr, flush=True)
+                offline = True
             found = []
         if found:
             scanner = found[0]
             print(f"Found {scanner.name} ({scanner.model}) at {scanner.ip}.", file=sys.stderr, flush=True)
             return scanner.ip
-        print("No iX100 found; retrying (Ctrl+C quits).", file=sys.stderr, flush=True)
+        if not offline:
+            print("No iX100 found; retrying (Ctrl+C quits).", file=sys.stderr, flush=True)
+            offline = True
         time.sleep(5)
 
 
