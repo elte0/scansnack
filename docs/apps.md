@@ -124,8 +124,9 @@ Signing + `signtool`. Unsigned: macOS "Open Anyway", Windows SmartScreen "Run an
 
 ## eSCL bridge
 
-Code: `adapters/escl`. Start: `scansnap serve [--port 8090] [--name …]`. User guide (start, options,
-limitations, troubleshooting): [AirScan bridge](airscan.md). The desktop app does not start the bridge.
+Code: `adapters/escl`. Start: `scansnap serve [--port 8090] [--name …]` (iX1500) or
+`scansnap ix100 serve …` (iX100). User guide (start, options, limitations, troubleshooting):
+[AirScan bridge](airscan.md). The desktop app does not start the bridge.
 
 - Feeder (ADF) only, JPEG/PDF; Bonjour `_uscan._tcp` via zeroconf. Runs `claim` automatically if our
   own profile is missing.

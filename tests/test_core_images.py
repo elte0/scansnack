@@ -3,8 +3,8 @@ import io
 from PIL import Image, ImageDraw
 
 from helpers import pixel
-from scansnap.core.images import is_blank, paper_box, process, rotate, whiten
-from scansnap.core.pdf import jpegs_to_pdf
+from scansnap.core.images import has_color, is_blank, paper_box, process, rotate, to_gray, whiten
+from scansnap.core.pdf import jpeg_info, jpegs_to_pdf
 
 
 def scan_like(
@@ -87,3 +87,31 @@ def test_whiten_makes_tinted_paper_white_and_keeps_text() -> None:
 def test_whiten_leaves_dark_images_alone() -> None:
     im = Image.new("RGB", (200, 200), (90, 120, 60))
     assert whiten(im).getpixel((10, 10)) == (90, 120, 60)
+
+
+def test_grayscale_scan_is_not_color() -> None:
+    assert not has_color(jpeg_bytes(scan_like()))
+
+
+def test_tinted_paper_is_not_color() -> None:
+    im = Image.new("RGB", (400, 560), (246, 240, 222))  # yellowish paper
+    ImageDraw.Draw(im).rectangle((60, 200, 340, 230), fill=(40, 40, 40))
+    assert not has_color(jpeg_bytes(im))
+
+
+def test_page_with_a_colored_area_is_color() -> None:
+    im = scan_like()
+    ImageDraw.Draw(im).rectangle((60, 600, 340, 780), fill=(200, 20, 20))
+    assert has_color(jpeg_bytes(im))
+
+
+def test_to_gray_produces_a_one_channel_jpeg() -> None:
+    out = to_gray(jpeg_bytes(scan_like()))
+    assert jpeg_info(out)[2] == 1
+
+
+def test_mixed_batch_pdf_has_gray_and_color_pages() -> None:
+    gray = to_gray(jpeg_bytes(scan_like()))
+    color = jpeg_bytes(scan_like())
+    pdf = jpegs_to_pdf([gray, color], 75)
+    assert b"/DeviceGray" in pdf and b"/DeviceRGB" in pdf

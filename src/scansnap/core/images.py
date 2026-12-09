@@ -6,7 +6,7 @@ import io
 from collections.abc import Callable
 from typing import Any
 
-from PIL import Image, JpegImagePlugin
+from PIL import Image, ImageChops, JpegImagePlugin
 
 # Measurements (300 dpi, live scans 2026-10-29): background ~235–240, paper ~252,
 # a shadow stripe ~225 at the paper edge. About 80 px of background left/right.
@@ -130,6 +130,35 @@ def process(
         return im.transpose(Image.Transpose.ROTATE_180) if rotate else im
 
     return _reencode(jpeg, transform, dpi)
+
+
+def to_gray(jpeg: bytes, dpi: int | None = None) -> bytes:
+    """Re-encodes a JPEG as grayscale, keeping the original quantization tables."""
+    return _reencode(jpeg, lambda im: im.convert("L"), dpi)
+
+
+# Color detection: a page counts as color only when a meaningful area is strongly saturated.
+# Near-black and near-white pixels are ignored so that text edges and JPEG chroma noise do not count;
+# the paper tint is normalized first so that yellowish paper is not mistaken for color content.
+COLOR_SIZE = 1024  # analysis on a downscaled copy
+COLOR_SATURATION = 80  # HSV saturation 0–255
+COLOR_MIN_VALUE = 50
+COLOR_MAX_VALUE = 250
+COLOR_MIN_FRACTION = 0.0002  # 0.02 % of the page
+
+
+def has_color(jpeg: bytes, *, saturation: int = COLOR_SATURATION, min_fraction: float = COLOR_MIN_FRACTION) -> bool:
+    """Whether the page contains color content worth keeping (a stamp or signature counts)."""
+    with Image.open(io.BytesIO(jpeg)) as src:
+        src.draft("RGB", (COLOR_SIZE, COLOR_SIZE))  # decode smaller directly for large scans
+        im = whiten(src.convert("RGB"))
+    if max(im.size) > COLOR_SIZE:
+        im.thumbnail((COLOR_SIZE, COLOR_SIZE), Image.Resampling.BOX)
+    hsv = im.convert("HSV")
+    distinct = hsv.getchannel("S").point([255 if v > saturation else 0 for v in range(256)])
+    midtones = hsv.getchannel("V").point([255 if COLOR_MIN_VALUE < v < COLOR_MAX_VALUE else 0 for v in range(256)])
+    colored = ImageChops.multiply(distinct, midtones).histogram()[255]
+    return colored / (im.width * im.height) >= min_fraction
 
 
 def rotate_180(jpeg: bytes, dpi: int | None = None) -> bytes:
