@@ -59,6 +59,11 @@ class Sense:
         return (self.key, self.asc, self.ascq) == (3, 0x80, 0x03)
 
     @property
+    def stop_button(self) -> bool:
+        """The physical Scan/Stop button ended the job on the scanner side (3/80/20)."""
+        return (self.key, self.asc, self.ascq) == (3, 0x80, 0x20)
+
+    @property
     def medium_error(self) -> str | None:
         """Feed/paper error (sense 3/80/xx) as plain text, otherwise None."""
         if self.key == 3 and self.asc == 0x80:
@@ -144,7 +149,7 @@ class ScsiChannel:
 
     def hardware_status(self, length: int) -> bytes:
         """C2 status (iX1500: 0x30 B, iX500: 0x20 B). Byte 3 bit 7: feeder empty (both models); byte 4 bit 0:
-        scan button (iX1500, UNVERIFIED on the iX500)."""
+        scan button (iX1500 and iX100 live; UNVERIFIED on the iX500)."""
         cdb = bytes([0xC2, 0, 0, 0, 0, 0, 0, 0, length, 0])
         data = self.checked(cdb, in_len=length).data
         if len(data) < 8:

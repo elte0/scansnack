@@ -9,6 +9,42 @@ New entries go under *Unreleased*. When a release is made, the *Create Release* 
 
 ## [Unreleased]
 
+### Added
+
+- iX100: `scansnap ix100 watch` saves each manually fed batch as one PDF. Inserting a sheet starts the
+  batch, further sheets keep it going, and the Scan button, a pause (20 seconds by default) or closing
+  the scanner ends it and saves the pages. A sheet that is already in the feeder when the app connects
+  to the scanner starts the batch on its own, so the app also runs headless. Pages without colour
+  content are stored as grayscale. The paired-host identity can also be passed as
+  `--host-id`/`--host-mac`/`--host-port` and is written to the identity file when that file does not
+  exist yet.
+- iX100 support on the command line (`scansnap ix100`): discovery, device info, scans and scanning on the
+  scanner's Scan button. The app recognizes the iX100 on its own. Scans at 300 dpi with automatic page
+  size are supported (grayscale is converted on the computer); several sheets can be fed one after
+  another, inserting the next within about ten seconds. The AirScan bridge also works with the iX100
+  (`scansnap ix100 serve`) and offers only the verified 300 dpi simplex mode. The iX100 is simplex and
+  is set up once with ScanSnap Home, like the iX500.
+
+### Changed
+
+- iX100: `scansnap ix100 watch` logs what starts and ends a batch (the discovered scanner, the Scan
+  button, closing the lid or switching the scanner off, and the page-wait timeout), so the setup can be
+  checked from the log. It also reports the UDP notification ports it listens on and every scanner notice
+  it receives.
+- iX100: `scansnap ix100 watch` logs that the scanner is unreachable only once and stays quiet while it
+  stays off, then logs when it is reachable again. Scanner discovery in watch mode does the same.
+- iX100: the wait between discovery/connection attempts in `scansnap ix100 watch` is configurable with
+  `--poll-interval` (default 5 seconds).
+
+### Fixed
+
+- iX100: pressing Scan while the scanner waits for the next sheet now finishes the batch and saves its
+  pages. The scanner reports that press only in its C2 hardware status, not as a UDP notice, so
+  previously the batch ended only at the page-wait timeout. A press while a page is being scanned now
+  aborts the whole batch: the scanner stops the page transport and reports sense `3/80/20`, so no PDF is
+  written, not even for pages that were read earlier, and the log reminds you to remove a stopped sheet
+  from the feeder. Before, such a press was shown as a medium error and the pages were saved.
+
 ## [0.6.2] - 2026-11-19
 
 ### Added

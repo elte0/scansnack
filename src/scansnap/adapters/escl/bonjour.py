@@ -10,7 +10,7 @@ from zeroconf import ServiceInfo, Zeroconf
 SERVICE_TYPE = "_uscan._tcp.local."
 
 
-def txt_record(name: str, uuid: str, admin_url: str = "") -> dict[str, str]:
+def txt_record(name: str, uuid: str, admin_url: str = "", *, duplex: bool = True) -> dict[str, str]:
     return {
         "txtvers": "1",
         "vers": "2.63",
@@ -21,19 +21,19 @@ def txt_record(name: str, uuid: str, admin_url: str = "") -> dict[str, str]:
         "uuid": uuid,
         "cs": "color,grayscale",
         "is": "adf",
-        "duplex": "T",
+        "duplex": "T" if duplex else "F",
         "adminurl": admin_url,
     }
 
 
 class Advertisement:
-    def __init__(self, name: str, ip: str, port: int, uuid: str, admin_url: str = ""):
+    def __init__(self, name: str, ip: str, port: int, uuid: str, admin_url: str = "", *, duplex: bool = True):
         host = socket.gethostname().split(".")[0]
         self.info = ServiceInfo(
             SERVICE_TYPE,
             f"{name}.{SERVICE_TYPE}",
             port=port,
-            properties=txt_record(name, uuid, admin_url),
+            properties=txt_record(name, uuid, admin_url, duplex=duplex),
             server=f"{host}.local.",
             parsed_addresses=[ip],
         )

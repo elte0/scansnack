@@ -59,7 +59,7 @@ from ...core.errors import FeedError, NoPaper, PasswordRejected
 from ...core.fixes import AVAILABLE as AVAILABLE_FIXES
 from ...core.fixes import Fix, Fixes
 from ...core.images import is_blank
-from ...core.model import FoundScanner, ScanSettings
+from ...core.model import FoundScanner, ScannerCapabilities, ScanSettings
 from ...ports.output import OutputPort
 from ...ports.scanner import Diagnosable, PaperSensor, PasswordProtected, ScannerLocator, ScannerPort
 from . import primer
@@ -101,6 +101,7 @@ class ScanWorker(QObject):
     done = Signal(str, bool)  # error message ("" = ok), connection problem?
     button = Signal()  # "Scan" pressed on the touch panel (from the listener thread)
     password_needed = Signal(str)  # the scanner rejected its password (PasswordRejected): reason
+    capabilities = Signal(object)  # ScannerCapabilities of the opened model, or None (no restriction known)
 
     def __init__(self, ip: str, locator: ScannerLocator):
         super().__init__()
@@ -128,6 +129,7 @@ class ScanWorker(QObject):
             return
         try:
             device = self._device()
+            self.capabilities.emit(getattr(device, "capabilities", None))
             was_connected = device.connected
             device.connect()  # also restarts what failed earlier (button listener, heartbeat)
             if not was_connected:
@@ -160,6 +162,7 @@ class ScanWorker(QObject):
         self.last_preset, self.last_traceback = preset, ""
         try:
             device = self._device()
+            self.capabilities.emit(getattr(device, "capabilities", None))
             self.status.emit("Scanning …" if device.connected else "Connecting to the scanner …")
             settings = ScanSettings(preset.mode, preset.dpi, preset.duplex)
             for sheet in device.scan(settings, whiten=preset.whiten):
@@ -443,6 +446,7 @@ class MainWindow(QMainWindow):
         self.scan_target: Document | None = None
         self.scanning = False
         self.paper: bool | None = None  # feeder state if the scanner reports it (PaperSensor)
+        self._caps: ScannerCapabilities | None = None  # limits of the opened model
 
         # --- left: presets and scan button -----------------------------------------
         self.presets = QListWidget()
@@ -611,6 +615,7 @@ class MainWindow(QMainWindow):
         self.worker.done.connect(self.scan_done)
         self.worker.button.connect(self.panel_scan)
         self.worker.password_needed.connect(self.ask_password)
+        self.worker.capabilities.connect(self.apply_capabilities)
         self.request_password.connect(self.worker.set_password)
         self.reachable_checked.connect(self._reachable_checked)
         self.scan_thread.finished.connect(self.worker.deleteLater)
@@ -672,10 +677,36 @@ class MainWindow(QMainWindow):
         if row < 0:
             return
         p: Preset = self.presets.item(row).data(PAGE_ROLE)
-        self.duplex.setChecked(p.duplex)
+        self.duplex.setChecked(p.duplex and (self._caps is None or self._caps.duplex))
         self.skip_blank.setChecked(p.skip_blank)
         self.whiten.setChecked(p.whiten)
         self.settings.setValue("preset", row)
+
+    @Slot(object)
+    def apply_capabilities(self, caps: object) -> None:
+        """Disable presets that the opened model does not support (e.g. 600 dpi or duplex on the iX100)."""
+        limits = caps if isinstance(caps, ScannerCapabilities) else None
+        self._caps = limits
+        for row in range(self.presets.count()):
+            item = self.presets.item(row)
+            p: Preset = item.data(PAGE_ROLE)
+            supported = limits is None or p.dpi in limits.dpis
+            flags = item.flags()
+            item.setFlags(flags | Qt.ItemFlag.ItemIsEnabled if supported else flags & ~Qt.ItemFlag.ItemIsEnabled)
+            hint = "" if limits is None else f"This scanner only scans at {', '.join(map(str, limits.dpis))} dpi."
+            item.setToolTip("" if supported else hint)
+        duplex = limits is None or limits.duplex
+        self.duplex.setEnabled(duplex)
+        self.duplex.setToolTip("" if duplex else "This scanner scans one side only.")
+        if not duplex:
+            self.duplex.setChecked(False)
+        current = self.presets.currentItem()
+        if not current.flags() & Qt.ItemFlag.ItemIsEnabled:
+            for row in range(self.presets.count()):
+                if self.presets.item(row).flags() & Qt.ItemFlag.ItemIsEnabled:
+                    self.presets.setCurrentRow(row)
+                    break
+        self._preset_changed(self.presets.currentRow())
 
     def _show_folder(self) -> None:
         self.folder_button.setText(self.folder.name or str(self.folder))
