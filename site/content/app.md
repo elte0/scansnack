@@ -49,8 +49,9 @@ described in the [protocol write-ups](protocol.md).
   PDF; remove the sheet if it stays in the feeder. A sheet that is already loaded when the command
   connects starts on its own, so it works headless. Pages without colour content are stored as
   grayscale. On an iX500, `scansnap ix500 watch` writes one PDF per *Scan* press (the feeder is drained
-  in one job); on an iX1500 the same is done by `scansnap watch`. Those two batch modes are experimental
-  until validated on hardware. This command is the engine behind the
+  in one job); on an iX1500 the same is done by `scansnap watch`. In all three batch modes
+  `--poll-interval` sets how often an unreachable scanner is retried. Those two batch modes are
+  experimental until validated on hardware. This command is the engine behind the
   [Home Assistant app](https://github.com/giannello/scansnack-ha).
 - **Document list** – your scans stay in the list across restarts. Open a document to rotate, delete or
   reorder pages (drag and drop) and rename it; *Save Changes* rewrites the PDF.

@@ -21,8 +21,8 @@ New entries go under *Unreleased*. When a release is made, the *Create Release* 
 - iX500: `scansnap ix500 watch` saves one PDF per Scan-button batch (the feeder is drained in one scan
   job). It retries discovery/connection with `--poll-interval` and logs unreachable/offline state once.
   Experimental until validated on hardware.
-- iX1500: `scansnap watch` saves one PDF per Scan-button batch (experimental, same session model as
-  `listen`).
+- iX1500: `scansnap watch` saves one PDF per Scan-button batch and retries discovery/connection
+  with `--poll-interval` (experimental, same session model as `listen`).
 - iX100 support on the command line (`scansnap ix100`): discovery, device info, scans and scanning on the
   scanner's Scan button. The app recognizes the iX100 on its own. Scans at 300 dpi with automatic page
   size are supported (grayscale is converted on the computer); several sheets can be fed one after

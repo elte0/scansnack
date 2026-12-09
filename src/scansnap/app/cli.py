@@ -29,6 +29,34 @@ def _resolve_ip(args: argparse.Namespace, ident: HostIdentity) -> str:
     return found[0].ip
 
 
+def _watch_ip(args: argparse.Namespace, ident: HostIdentity) -> str:
+    """Discovery with retries, so a watch started while the scanner is off keeps trying."""
+    if args.ip:
+        return args.ip
+    import time
+
+    offline = False
+    interval = max(1.0, float(args.poll_interval))
+    while True:
+        try:
+            found = discover(ident.mac, timeout=2.0)
+        except OSError as e:
+            if not offline:
+                print(f"Discovery failed: {e}; retrying.", file=sys.stderr)
+                offline = True
+            found = []
+        if found:
+            print(f"Found {found[0].model} at {found[0].ip}.", file=sys.stderr)
+            return found[0].ip
+        if not offline:
+            print("No scanner found; retrying (Ctrl+C quits).", file=sys.stderr)
+            offline = True
+        try:
+            time.sleep(interval)
+        except KeyboardInterrupt:
+            raise SystemExit(0) from None
+
+
 def _serve(args: argparse.Namespace, ip: str, ident: HostIdentity) -> None:
     import contextlib
     import uuid
@@ -159,7 +187,7 @@ def main(argv: list[str] | None = None) -> None:
             print(f"{s.ip}\t{s.model}\t{s.name}\tserial={s.serial}\tpaired_host={s.paired_host_id}")
         return
 
-    ip = _resolve_ip(args, ident)
+    ip = _watch_ip(args, ident) if args.cmd == "watch" else _resolve_ip(args, ident)
     if args.cmd == "status":
         users = Control(ip, ident).get_users()
         print(f"Own host ID: {ident.host_id}")
