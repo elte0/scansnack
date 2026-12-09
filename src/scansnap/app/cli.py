@@ -108,7 +108,11 @@ def main(argv: list[str] | None = None) -> None:
         from . import ix500_cli
 
         return ix500_cli.main(argv[1:])
-    p = argparse.ArgumentParser(prog="scansnap", epilog="iX500: scansnap ix500 --help")
+    if argv[:1] == ["ix100"]:
+        from . import ix100_cli
+
+        return ix100_cli.main(argv[1:])
+    p = argparse.ArgumentParser(prog="scansnap", epilog="iX500: scansnap ix500 --help · iX100: scansnap ix100 --help")
     p.add_argument("--ip", help="IP of the scanner (otherwise discovery)")
     p.add_argument("--identity", type=Path, default=DEFAULT_PATH)
     p.add_argument("--debug", action="store_true", help="all frames as hex on stderr")
