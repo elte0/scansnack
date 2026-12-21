@@ -22,8 +22,9 @@ class Fix:
 
 
 IX1500_PAIRING_CLEANUP = Fix("ix1500-pairing-cleanup", 19, "Scan hangs on “Processing”")
+IX1500_EXISTING_PROFILE = Fix("ix1500-existing-profile", 19, "Scan with an existing profile")
 
-AVAILABLE: tuple[Fix, ...] = (IX1500_PAIRING_CLEANUP,)
+AVAILABLE: tuple[Fix, ...] = (IX1500_PAIRING_CLEANUP, IX1500_EXISTING_PROFILE)
 
 
 class Fixes:

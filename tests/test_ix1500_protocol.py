@@ -18,11 +18,12 @@ from scansnap.adapters.ix1500.control import (
     parse_json_response,
     register_body,
 )
+from scansnap.adapters.ix1500.device import Device
 from scansnap.adapters.ix1500.discovery import ScannerInfo, parse_reply
 from scansnap.adapters.ix1500.scanner import Scanner, mode_block, window_block
 from scansnap.adapters.ix1500.scsi import ScsiChannel
 from scansnap.core.errors import FeedError, NoPaper
-from scansnap.core.fixes import IX1500_PAIRING_CLEANUP, Fixes
+from scansnap.core.fixes import IX1500_EXISTING_PROFILE, IX1500_PAIRING_CLEANUP, Fixes
 from scansnap.core.model import ScanSettings as Settings
 from scansnap.core.model import Sheet
 
@@ -272,6 +273,41 @@ def test_fix_19_claim_without_conn_user_fails_clearly_and_finishes_pairing(users
         ctl.claim("192.168.178.37")
     assert ctl.payloads == []
     assert ctl.calls == ["0x0100", "0x30", "0x12", "0x11/0"]
+
+
+EXISTING_PROFILE = Fixes([IX1500_EXISTING_PROFILE.id])
+OTHER_PROFILE = {"user_id": "OTHER", "prof_id": "P1"}
+
+
+@pytest.mark.parametrize(
+    ("fixes", "users", "claims"),
+    [
+        (EXISTING_PROFILE, {"profiles": [OTHER_PROFILE], "version": 3}, False),
+        (None, {"profiles": [OTHER_PROFILE], "version": 3}, True),  # previous behaviour by default
+        (EXISTING_PROFILE, {"profiles": [], "version": 3}, True),
+        (EXISTING_PROFILE, {"conn_user": {"users": []}, "profiles": [OTHER_PROFILE]}, True),
+    ],
+)
+def test_existing_profile_skips_claim_only_without_user_list(
+    monkeypatch: pytest.MonkeyPatch, fixes: Fixes | None, users: dict[str, Any], claims: bool
+) -> None:
+    class Claimed(Exception):
+        pass
+
+    def session(*_args: Any, **_kwargs: Any) -> Any:
+        raise Claimed
+
+    monkeypatch.setattr("scansnap.adapters.ix1500.device.session", session)
+    ident = HostIdentity("scansnap-bridge", "8ff7d20fae1b79f6", "OWNUSER", bytes(6))
+    device = Device("127.0.0.1", ident, fixes=fixes)
+    device.ctl = ctl = RecordingControl(ident, users, fixes)
+    if claims:
+        with pytest.raises(Claimed):
+            device.ensure_profile()
+    else:
+        device.ensure_profile()
+        assert ctl.pick_profile("192.168.178.37") == OTHER_PROFILE
+    assert ctl.payloads == []
 
 
 def test_fix_19_claim_succeeds_like_before() -> None:
