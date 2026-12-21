@@ -9,6 +9,12 @@ New entries go under *Unreleased*. When a release is made, the *Create Release* 
 
 ## [Unreleased]
 
+### Added
+
+- Second fix to try for #19: *#19: Scan with an existing profile* (iX1500). When the scanner has profiles but
+  returns no user list (error "conn_user"), the app scans with a profile that is already on the scanner
+  instead of trying to register itself, which cannot work in that state.
+
 ## [0.6.2] - 2026-11-19
 
 ### Added

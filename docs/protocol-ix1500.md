@@ -400,3 +400,7 @@ Each item corresponds to an `# UNVERIFIED:` marker in the code (location in pare
     "conn_user" during `claim` on an iX1500 ([issue #19](https://github.com/elte0/scansnack/issues/19)),
     i.e. the reply lacked `conn_user` (or its `select`). Which reply the scanner sent, and in which state,
     is unknown; the captures always contain it.
+    A second user's iX1500 replies with the keys `profiles` (not empty) and `version` only, on every attempt.
+    Scanning with a profile that is already on the scanner (0x0610 with its `prof_id`, without `claim`)
+    worked there. The opt-in fix *#19: Scan with an existing profile* (`device.Device.ensure_profile`)
+    does this. Why the user list is missing is still unknown.

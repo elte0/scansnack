@@ -8,7 +8,7 @@ import threading
 import time
 from collections.abc import Callable, Generator, Iterator
 
-from ...core.fixes import Fixes
+from ...core.fixes import IX1500_EXISTING_PROFILE, Fixes
 from ...core.images import process
 from ...core.model import ScanSettings, Sheet
 from ...core.report import DeviceDiagnostics
@@ -211,11 +211,18 @@ class Device:
         """Creates a user + our own profile if the scanner does not return one.
 
         The scanner occasionally loses its profiles (e.g. after switching users on the panel).
+        With fix #19 *existing profile*, a scanner that returns profiles but no user list is left as it is:
+        ``claim`` cannot work without the list, and scanning works with a profile that is already there.
         """
         # UNVERIFIED: the cause of profiles disappearing without a user switch is unknown.
         self.stage = "reading profiles (0x0100)"
-        profiles = self.ctl.get_users().get("profiles", [])
+        reply = self.ctl.get_users()
+        profiles = reply.get("profiles", [])
         if any(p.get("user_id") == self.ident.user_id for p in profiles):
+            return
+        if self.fixes.enabled(IX1500_EXISTING_PROFILE) and profiles and "conn_user" not in reply:
+            # UNVERIFIED: why the scanner returns no conn_user is unknown.
+            print(f"No user list on the scanner – using one of its {len(profiles)} profiles", file=sys.stderr)
             return
         print("No profile of our own on the scanner – running claim", file=sys.stderr)
         self.stage = "pairing (claim)"
