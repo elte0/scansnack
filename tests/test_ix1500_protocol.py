@@ -22,7 +22,7 @@ from scansnap.adapters.ix1500.discovery import ScannerInfo, parse_reply
 from scansnap.adapters.ix1500.scanner import Scanner, mode_block, window_block
 from scansnap.adapters.ix1500.scsi import ScsiChannel
 from scansnap.core.errors import FeedError, NoPaper
-from scansnap.core.fixes import IX1500_PAIRING_CLEANUP, Fixes
+from scansnap.core.fixes import IX1500_EMPTY_USER_LIST, IX1500_PAIRING_CLEANUP, Fixes
 from scansnap.core.model import ScanSettings as Settings
 from scansnap.core.model import Sheet
 
@@ -287,6 +287,59 @@ def test_fix_19_claim_succeeds_like_before() -> None:
     for p in (old, new):
         p["profiles"][0].pop("prof_id")  # random for a new profile
     assert old == new
+
+
+# 0x0100 reply after ScanSnap Home wrote the user list (seen live, values shortened).
+SSH_LIST: dict[str, Any] = {
+    "profiles": [
+        {"prof_id": "A1", "prof_name": "ScanSnap Home", "user_id": "SSHUSER", "disp_order": 1},
+        {"prof_id": "A2", "prof_name": "Scan to Folder", "user_id": "SSHUSER", "disp_order": 2},
+    ],
+    "version": 1,
+}
+EMPTY_LIST = Fixes([IX1500_EMPTY_USER_LIST.id])
+
+
+@pytest.mark.parametrize("fixes", [EMPTY_LIST, Fixes([IX1500_EMPTY_USER_LIST.id, IX1500_PAIRING_CLEANUP.id])])
+def test_empty_user_list_fix_claims_without_conn_user(fixes: Fixes) -> None:
+    ident = HostIdentity("scansnap-bridge", "8ff7d20fae1b79f6", "OWNUSER", bytes(6))
+    ctl = RecordingControl(ident, SSH_LIST, fixes)
+    payload = ctl.claim("192.168.178.37")
+    assert ctl.calls == ["0x0100", "0x0210", "0x30", "0x12", "0x11/0"]
+    assert [sub for sub, _ in ctl.payloads] == [SUB_SET_PROFILES]
+    assert payload["conn_user"]["select"] == {"id": "0000000000000000", "kind": 0}
+    assert [u["host_id"] for u in payload["conn_user"]["users"]] == [ident.host_id]
+    assert payload["version"] == 1  # written back as read
+    assert [p["prof_id"] for p in payload["profiles"][:2]] == ["A1", "A2"]  # other profiles kept
+    own = payload["profiles"][-1]
+    assert own["user_id"] == "OWNUSER" and own["disp_order"] == 3
+    assert "conn_user" not in SSH_LIST  # the reply itself is not changed
+
+
+def test_empty_user_list_fix_does_not_touch_an_existing_conn_user() -> None:
+    ident = HostIdentity("scansnap-bridge", "8ff7d20fae1b79f6", "OWNUSER", bytes(6))
+    current: dict[str, Any] = {
+        "conn_user": {"users": [], "select": {"id": "0f1e2d3c4b5a6978", "kind": 1}},
+        "profiles": [],
+        "version": 3,
+    }
+    payload = RecordingControl(ident, current, EMPTY_LIST).claim("192.168.178.37")
+    assert payload["conn_user"]["select"] == {"id": "0f1e2d3c4b5a6978", "kind": 1}
+
+
+def test_empty_user_list_fix_leaves_conn_user_without_select_an_error() -> None:
+    ident = HostIdentity("scansnap-bridge", "8ff7d20fae1b79f6", "OWNUSER", bytes(6))
+    fixes = Fixes([IX1500_EMPTY_USER_LIST.id, IX1500_PAIRING_CLEANUP.id])
+    ctl = RecordingControl(ident, {"conn_user": {"users": []}}, fixes)
+    with pytest.raises(wire.ProtocolError, match="conn_user"):
+        ctl.claim("192.168.178.37")
+    assert ctl.payloads == []
+
+
+def test_missing_conn_user_error_names_the_fix() -> None:
+    ident = HostIdentity("scansnap-bridge", "8ff7d20fae1b79f6", "OWNUSER", bytes(6))
+    with pytest.raises(wire.ProtocolError, match=IX1500_EMPTY_USER_LIST.label):
+        RecordingControl(ident, SSH_LIST, FIX_19).claim("192.168.178.37")
 
 
 class FailingAnnounce(RecordingControl):

@@ -9,6 +9,12 @@ New entries go under *Unreleased*. When a release is made, the *Create Release* 
 
 ## [Unreleased]
 
+### Added
+
+- Fix to try: *#19: “conn_user” error when scanning* (iX1500). When the scanner's user list has no
+  `conn_user` (for example after ScanSnap Home set the scanner up), the app now sets up its user with an
+  empty user list instead of failing with "conn_user". Other computers' profiles are kept.
+
 ## [0.6.2] - 2026-11-19
 
 ### Added
