@@ -262,6 +262,9 @@ D6                  release session     (also after errors)
 - The scanner always reads both sides; simplex = discard the back.
 - Pages arrive rotated by 180° and cover the whole scan area (width 2608 px at 300 dpi, length with
   ~50/110 px of background). Background ~235–240, paper ~252, shadow edge ~225 (live scans).
+- Short sheets: the image keeps the full length (5224 × 8808 px at 600 dpi). About 1 cm after the end of
+  the paper the image content stops and the rest is flat gray, exactly 128 (live scans of playing cards,
+  color/600). Cards can be as bright as the background (~235); their edge then only shows as a shadow.
 - Scan area as sent by ScanSnap Home: width 0x28D0, height 0x44DC (1/1200 inch).
 
 The E9/D4 parameter blocks for gray/150 and color/600 are byte-identical to the captures (read length

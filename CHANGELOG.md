@@ -9,6 +9,11 @@ New entries go under *Unreleased*. When a release is made, the *Create Release* 
 
 ## [Unreleased]
 
+### Fixed
+
+- Short sheets and small cards are now cropped to the paper. Before, they kept the white area around them
+  and a large gray area below.
+
 ## [0.6.2] - 2026-11-19
 
 ### Added
