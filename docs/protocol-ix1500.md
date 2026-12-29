@@ -396,7 +396,19 @@ Each item corresponds to an `# UNVERIFIED:` marker in the code (location in pare
     Whether the scanner can deliver true 1-channel JPEGs is open.
 12. **Feeder capacity of 50 sheets** in the eSCL capabilities (`escl.server.capabilities_xml`):
     origin not documented, not read from the device.
-13. **0x0100 reply without `conn_user`** (`control.Control.claim`): a user reported the error
-    "conn_user" during `claim` on an iX1500 ([issue #19](https://github.com/elte0/scansnack/issues/19)),
-    i.e. the reply lacked `conn_user` (or its `select`). Which reply the scanner sent, and in which state,
-    is unknown; the captures always contain it.
+13. **0x0100 reply without `conn_user`** (`control.Control._users_for_claim`): reported as the error
+    "conn_user" during `claim` on an iX1500 ([issue #19](https://github.com/elte0/scansnack/issues/19)).
+    Seen live on one iX1500 (not in a capture):
+    - With profiles from ScanSnap Home (two Macs) the reply had only `profiles` and `version: 1`, with
+      and without ScanSnap Home running on the other Mac, both when 0x30 returned 2 and when it returned 3.
+    - After the scanner lost its user list (cause unclear: Wi-Fi setup redone, or a rejected 0x0110), the
+      reply was `{"profiles": [], "version": 3, "conn_user": {"select": {"id": "0000000000000000",
+      "kind": 0}, "users": []}}`. `claim` then worked.
+    - Re-adding the scanner in ScanSnap Home wrote `version: 1` without `conn_user` again and removed the
+      app's profile.
+    - A 0x0110 with the ScanSnap Home profiles, our profile and an empty `conn_user` (`users` = only us,
+      `select` all zeros, `version` 1 as read) was accepted in the pairing state; afterwards 0x0100
+      contained `conn_user` and a second Mac could run `claim` normally.
+
+    Hypothesis: `version` is the format of the user list and ScanSnap Home writes format 1. Unverified:
+    whether this holds for other ScanSnap Home versions, and what a `conn_user` without `select` means.

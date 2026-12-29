@@ -22,8 +22,9 @@ class Fix:
 
 
 IX1500_PAIRING_CLEANUP = Fix("ix1500-pairing-cleanup", 19, "Scan hangs on “Processing”")
+IX1500_EMPTY_USER_LIST = Fix("ix1500-empty-user-list", 19, "“conn_user” error when scanning")
 
-AVAILABLE: tuple[Fix, ...] = (IX1500_PAIRING_CLEANUP,)
+AVAILABLE: tuple[Fix, ...] = (IX1500_PAIRING_CLEANUP, IX1500_EMPTY_USER_LIST)
 
 
 class Fixes:

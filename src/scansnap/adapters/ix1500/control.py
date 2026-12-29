@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from importlib.resources import files
 from typing import Any
 
-from ...core.fixes import IX1500_PAIRING_CLEANUP, Fixes
+from ...core.fixes import IX1500_EMPTY_USER_LIST, IX1500_PAIRING_CLEANUP, Fixes
 from . import wire
 
 CONTROL_PORT = 53219
@@ -25,6 +25,9 @@ SUB_SET_PROFILES = 0x0110
 SUB_ANNOUNCE = 0x0210
 SUB_SELECT_PROFILE = 0x0610
 SUB_SCAN_SETTINGS = 0x0810
+
+# conn_user of a scanner with no computer registered: no users, nothing selected (seen live in a 0x0100 reply).
+EMPTY_CONN_USER: dict[str, Any] = {"users": [], "select": {"id": "0000000000000000", "kind": 0}}
 
 
 @dataclass(frozen=True)
@@ -114,6 +117,25 @@ class Control:
         """Fix #19 switched on: always leave the pairing state, also after errors."""
         return self.fixes.enabled(IX1500_PAIRING_CLEANUP)
 
+    @property
+    def empty_user_list(self) -> bool:
+        """Fix "missing conn_user" switched on: claim with an empty user list if 0x0100 has no conn_user."""
+        return self.fixes.enabled(IX1500_EMPTY_USER_LIST)
+
+    def _users_for_claim(self) -> dict[str, Any]:
+        """0x0100 reply as the base for 0x0110; with the fix, an absent conn_user becomes an empty one.
+
+        Seen live: a user list written by ScanSnap Home has ``version`` 1 and no ``conn_user``; a scanner
+        without any computer has ``version`` 3 and an empty ``conn_user``. Writing the list back with an
+        empty ``conn_user`` registered us, and afterwards 0x0100 contained ``conn_user``.
+        """
+        current = self.get_users()
+        if self.empty_user_list and "conn_user" not in current:
+            # UNVERIFIED: only the case "no conn_user key at all" is known; a conn_user without select is not
+            # filled in. Seen on one iX1500, whose list ScanSnap Home had written (version 1).
+            current = {**current, "conn_user": json.loads(json.dumps(EMPTY_CONN_USER))}
+        return current
+
     def _call(self, command: int, body: bytes = b"", extra: bytes = b"\0\0\0\0") -> bytes:
         with socket.create_connection((self.ip, self.port), timeout=self.timeout) as s:
             greeting = wire.read_frame(s)
@@ -191,21 +213,21 @@ class Control:
         if not self.pairing_cleanup:
             # Previous behaviour, the default until fix #19 is confirmed: an error before 0x0110 (e.g. a reply
             # without conn_user → KeyError) skips finish_pairing and leaves the scanner in the pairing state.
-            payload = self._claim_payload(self.get_users(), host_ip)
+            payload = self._claim_payload(self._users_for_claim(), host_ip)
             try:
                 self._set_profiles_and_announce(host_ip, payload)
             finally:
                 self.finish_pairing(host_ip)
             return payload
         try:
-            current = self.get_users()
+            current = self._users_for_claim()
             if "select" not in (current.get("conn_user") or {}):
                 # UNVERIFIED: seen in a user report (issue #19, "conn_user" error on an iX1500); which reply the
                 # scanner sent is unknown. Without the current "select" we cannot write a list it accepts.
-                raise wire.ProtocolError(
-                    f"0x0100 reply has no conn_user.select (keys: {sorted(current)}); "
-                    "is a computer selected on the touch panel?"
+                hint = (
+                    "" if self.empty_user_list else f"; try the fix '{IX1500_EMPTY_USER_LIST.label}' in the Fixes menu"
                 )
+                raise wire.ProtocolError(f"0x0100 reply has no conn_user.select (keys: {sorted(current)}){hint}")
             payload = self._claim_payload(current, host_ip)
             self._set_profiles_and_announce(host_ip, payload)
             return payload
