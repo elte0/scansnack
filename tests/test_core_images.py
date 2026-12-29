@@ -1,5 +1,6 @@
 import io
 
+import pytest
 from PIL import Image, ImageDraw
 
 from helpers import pixel
@@ -36,6 +37,59 @@ def test_paper_box_finds_paper_despite_text() -> None:
     assert box is not None
     x0, y0, x1, y1 = box
     assert 20 <= x0 <= 28 and 13 <= y0 <= 21 and 632 <= x1 <= 640 and 887 <= y1 <= 895
+
+
+def card_like(*, fill_at_end: bool = True, shadow: bool = True) -> Image.Image:
+    """Synthetic scan of a playing card as from the iX1500: card as bright as the background, soft shadow
+    on three sides, the rest of the scan area filled with flat gray."""
+    im = Image.new("L", (652, 1100), 128)
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 0, 651, 299), fill=235)
+    if shadow:
+        for i, v in enumerate((230, 228, 223, 216, 209, 199, 187)):
+            o = 7 - i
+            d.rectangle((230 - o, 20, 419 + o, 279 + o), fill=v)
+    d.rectangle((230, 20, 419, 279), fill=236)
+    d.rectangle((260, 55, 389, 240), fill=90)  # picture
+    if not fill_at_end:
+        im = im.transpose(Image.Transpose.ROTATE_180)
+    return im.convert("RGB")
+
+
+@pytest.mark.parametrize("scale", [1, 2, 4])
+def test_paper_box_finds_card_by_its_shadow(scale: int) -> None:
+    im = card_like()
+    box = paper_box(im.resize((im.width * scale, im.height * scale)))
+    assert box is not None
+    for found, expected in zip(box, (230, 20, 420, 280), strict=True):
+        assert abs(found / scale - expected) <= 3
+
+
+def test_paper_box_finds_card_with_fill_at_the_start() -> None:
+    box = paper_box(card_like(fill_at_end=False))
+    assert box is not None
+    for found, expected in zip(box, (232, 820, 422, 1080), strict=True):
+        assert abs(found - expected) <= 3
+
+
+def test_print_close_to_the_edge_is_not_cut_off() -> None:
+    im = card_like()
+    ImageDraw.Draw(im).rectangle((236, 26, 413, 240), fill=(90, 90, 90))  # picture 2 mm from the edge
+    for page in (im, im.transpose(Image.Transpose.ROTATE_180)):
+        box = paper_box(page)
+        assert box is not None and 256 <= box[3] - box[1] <= 266
+
+
+def test_print_without_shadow_is_not_taken_for_a_card() -> None:
+    box = paper_box(card_like(shadow=False))
+    assert box is not None
+    x0, y0, x1, y1 = box
+    assert (x0, y0, x1) == (0, 0, 652)  # only the gray fill is gone
+    assert 290 <= y1 <= 300
+
+
+def test_flat_gray_page_is_left_alone() -> None:
+    assert paper_box(Image.new("RGB", (652, 1100), (128, 128, 128))) is None
 
 
 def test_no_crop_without_contrast() -> None:
